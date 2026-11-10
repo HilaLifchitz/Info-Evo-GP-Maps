@@ -157,13 +157,33 @@ export function Divider() {
   return <hr className="divider" />;
 }
 
+function scopeSvgIds(svg: string, scope: string): string {
+  const ids = new Set<string>();
+  const re = /\bid="([^"]+)"/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(svg)) !== null) ids.add(m[1]);
+  // Longest first, and only a complete id token, so renaming Cmr10-29
+  // cannot rewrite the tail of an already-scoped Dn_Cmr10-29.
+  const ordered = [...ids]
+    .filter((id) => !id.startsWith(`${scope}_`))
+    .sort((a, b) => b.length - a.length);
+  let out = svg;
+  for (const id of ordered) {
+    const next = `${scope}_${id}`;
+    const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`id="${esc}"`, "g"), `id="${next}"`);
+    out = out.replace(new RegExp(`#${esc}(?=["')])`, "g"), `#${next}`);
+  }
+  return out;
+}
+
 export function TeX({ name, label }: { name: TexName; label: string }) {
   return (
     <div
       className="tex"
       aria-label={label}
       title={label}
-      dangerouslySetInnerHTML={{ __html: TEX[name] }}
+      dangerouslySetInnerHTML={{ __html: scopeSvgIds(TEX[name], name) }}
     />
   );
 }
