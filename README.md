@@ -40,7 +40,7 @@ The environment lives at `~/miniconda3/envs/miso` if it was created earlier.
 | [`types of mutations/`](types%20of%20mutations/README.md) | Small-world sparse epistasis on $\{0,1\}^n$ |
 | [`regulatory networks/`](regulatory%20networks/README.md) | GP-map notes and figures (no code) |
 | [`docs/`](docs/README.md) | Papers and slides |
-| [`Polygenic Efficeincy/`](Polygenic%20Efficeincy/README.md) | Additive polygenic trait; maintenance efficiency $\eta_{\mathrm{maint}}(n)$ vs number of loci |
+| [`Polygenic Efficeincy/`](Polygenic%20Efficeincy/README.md) | Additive polygenic trait. Equilibrium $D^*$, cost, and haploid $\eta_{\mathrm{maint}}$ against the number of phenotypes, and against the neutral weight of the optimal phenotype |
 | [`web/`](web/README.md) | Live site: [interactive visualization](https://hilalifchitz.github.io/Info-Evo-GP-Maps/index.html) |
 | `C.py` | Fitness-ratio diagnostic for a symmetric $\Sigma$ (any $n$) |
 
@@ -103,6 +103,8 @@ python eps12_predictiveness_grid.py
 ## What is *not* in git
 
 `.gitignore` drops caches, plots, and logs (`*.npz`, `*.png`, `*.csv`, `*.log`, `2loci/cache/`, `*/results/`, …). Re-run scripts to regenerate figures. Session handoff markdown files **are** tracked.
+
+Figures in `Polygenic Efficeincy/figures/` are the exception: those png and pdf files are tracked. The csv tables next to them are not. The findings and the commands that regenerate them are in [`Polygenic Efficeincy/README.md`](Polygenic%20Efficeincy/README.md). At $N=50$, $\theta=4$, weight $W^{2N}$, efficiency rises with the number of phenotypes, peaks near $P=130$, and levels off near $\eta\approx 10.8$ once $P$ is a few thousand. Giving the optimal phenotype a larger neutral weight lowers that efficiency at finite selection.
 
 ---
 
