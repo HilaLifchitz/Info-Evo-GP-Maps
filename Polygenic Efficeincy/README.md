@@ -208,6 +208,34 @@ Small \(\theta\) enlarges the fractional correction. Large \(\theta\) sends the 
 
 ---
 
+## Where the fitness values sit
+
+The sections above tie fitness to the Hamming phenotype. The next question separates the two. Phenotype \(j\) is still the number of 1s, \(j=0,\ldots,P-1\). The neutral weights \(p_j\) and the fitnesses \(\omega_j\) are chosen independently. The equilibrium is the same Dirichlet-moment calculation: weight \(W^{2N}\), \(D^*=(2N\,\mathbb E_{\psi^*}[\ln W]-\ln Z)/\ln 2\), and haploid \(\eta=D^*/(N\langle C\rangle_*)\). Constant fitness gives \(D^*=\langle C\rangle_*=0\).
+
+`fitness-distribution-maintenance.canvas.tsx` is the interactive canvas. Defaults are \(P=33\), \(N=50\), \(\theta=4\), so the weak-selection ceiling is \(4N/\theta=50\). Neutral weights can be uniform, binomial, a discretized Gaussian, bimodal, skewed, or a typed list. Fitness values can be a phenotype map, a distribution of values lined up by phenotype, or a typed list. Exact zeros in \(p_j\) are refused or dropped. They are never clipped to a tiny weight.
+
+`fitness-distribution-grid.canvas.tsx` records the grid. Unless a row says otherwise the neutral weights are uniform and the fitness numbers are quantiles of a distribution of \(\log\omega\). \(\sigma\) is the standard deviation of \(\log\omega\).
+
+Efficiency falls as that spread grows. For a Gaussian on \(\log\omega\), uniform weights: \(\eta=52.50\) at \(\sigma=0.05\), \(10.44\) at \(\sigma=1\) (\(D^*=19.64\) bits, \(\eta/50=0.209\)), and \(7.70\) at \(\sigma=4\). At fixed \(\sigma=1\), a long tail of low fitness keeps more efficiency than a rare high value. Skewed toward low fitness gives \(\eta=14.03\). A Gaussian gives \(10.44\). Skewed toward a few very fit phenotypes gives \(9.01\). A two-point distribution with 85% of phenotypes at the top gives \(6.18\).
+
+Tying phenotypes at fitness exactly 1, with the rest sharing one lower fitness, lowers \(\eta\) as more phenotypes join the top class. With the others at 0.1, one phenotype at fitness 1 gives \(\eta=9.89\) and 32 phenotypes at fitness 1 give \(\eta=6.52\). \(D^*\) falls from about 20 bits to about 0.4 bits.
+
+Once \(p\) is not uniform, the pairing matters. The comparison uses one binomial neutral distribution, \(p_j=C(32,j)/2^{32}\), and one list of 33 Gaussian quantiles of \(\log\omega\) at \(\sigma=1\). Reordering that list:
+
+| assignment | \(\eta\) | \(D^*\) (bits) | \(\eta/(4N/\theta)\) |
+|---|---|---|---|
+| uniform \(p\), either order | 10.44 | 19.64 | 0.209 |
+| binomial, highest fitness on phenotype 16 | 13.34 | 13.70 | 0.267 |
+| binomial, highest fitness on phenotype 32 | 23.58 | 47.65 | 0.472 |
+
+Moving the highest fitness from phenotype 0 to phenotype 32, with the remaining values filled in by distance from that phenotype, minimizes \(D^*\) at phenotype 16. \(\eta\) is smallest nearby, at phenotype 10 (\(\eta=11.84\)) and phenotype 22 (\(\eta=12.18\)), and largest at the two edges.
+
+`phenotype-distribution-vs-n.canvas.tsx` is the Hamming picture against the number of loci: binomial neutral weights, stabilizing selection, and the selected phenotype distribution as \(n\) grows.
+
+`fitness_distribution_validate.py` checks the canvas solver against the project moments, a Frullani integral, scale invariance, aggregation of equal fitnesses, and the weak-selection ceiling. `fitness_distribution_grid.py` writes the 249-row grid to `fitness_distribution_grid.json`, which is gitignored with the other json tables.
+
+---
+
 ## Scripts
 
 | Script | What it does |
@@ -218,3 +246,5 @@ Small \(\theta\) enlarges the fractional correction. Large \(\theta\) sends the 
 | `redundancy_maint.py` | Optimal-phenotype weight. Pilot, then the 1944-curve grid. |
 | `redundancy_analysis.py` | Path-derivative identity and the order-\(\beta\) correction. |
 | `search_eta_vs_n.py` | Older sweep through the solver. Its \(\eta\) is \(D/(2N\langle C\rangle_*)\). |
+| `fitness_distribution_validate.py` | Checks the fitness-distribution canvas solver. |
+| `fitness_distribution_grid.py` | Grid of \(\eta\) across fitness-value distributions and pairings with \(p\). |
