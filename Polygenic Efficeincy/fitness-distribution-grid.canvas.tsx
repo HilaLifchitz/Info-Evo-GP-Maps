@@ -1,4 +1,4 @@
-import { BarChart, Divider, Grid, H1, H2, H3, LineChart, Stack, Stat, Table, Text } from "cursor/canvas";
+import { BarChart, Divider, Grid, H1, H2, H3, LineChart, Row, Stack, Stat, Table, Text, useCanvasState, useHostTheme } from "cursor/canvas";
 
 const SIGMA = ["0.05", "0.15", "0.3", "0.6", "1", "2", "4"];
 
@@ -21,6 +21,80 @@ const ETA_BY_PEAK = [23.58, 21.1, 19.15, 17.5, 16.09, 14.87, 13.82, 12.98, 12.37
 const D_BY_PEAK = [47.65, 42.65, 38.7, 35.37, 32.52, 30.03, 27.84, 25.9, 24.13, 22.49, 20.9, 19.32, 17.75, 16.25, 14.96, 14.06, 13.7, 13.95, 14.76, 16.01, 17.51, 19.11, 20.73, 22.37, 24.06, 25.86, 27.83, 30.02, 32.52, 35.37, 38.7, 42.65, 47.65];
 
 const C_BY_PEAK = [0.04042, 0.04042, 0.04042, 0.04042, 0.04042, 0.04039, 0.04028, 0.0399, 0.03901, 0.03747, 0.03529, 0.03261, 0.02959, 0.02647, 0.02362, 0.02151, 0.02053, 0.0209, 0.02252, 0.02507, 0.0281, 0.03119, 0.03404, 0.03647, 0.03833, 0.03954, 0.04014, 0.04036, 0.04041, 0.04042, 0.04042, 0.04042, 0.04042];
+
+const OMEGA = [0.114623, 0.184405, 0.238306, 0.287149, 0.333937, 0.380062, 0.42635, 0.473379, 0.521609, 0.571442, 0.623261, 0.677454, 0.734426, 0.794626, 0.858554, 0.926787, 1, 1.078997, 1.164749, 1.258454, 1.361607, 1.476116, 1.604463, 1.749959, 1.917145, 2.112472, 2.345492, 2.631151, 2.994579, 3.482512, 4.196287, 5.422851, 8.724252];
+
+function fitnessAt(m: number): number[] {
+  const sorted = OMEGA.slice().sort((a, b) => b - a);
+  const order = Array.from({ length: 33 }, (_, j) => j).sort((a, b) => Math.abs(a - m) - Math.abs(b - m) || a - b);
+  const out = Array(33).fill(0);
+  order.forEach((pos, k) => {
+    out[pos] = sorted[k];
+  });
+  return out;
+}
+
+function PeakM() {
+  const theme = useHostTheme();
+  const [m, setM] = useCanvasState("peakM", 16);
+  const omega = fitnessAt(m);
+  const order = Array.from({ length: 33 }, (_, j) => j).sort((a, b) => Math.abs(a - m) - Math.abs(b - m) || a - b);
+  const far = order[32];
+  return (
+    <Stack gap={8}>
+      <Row justify="space-between">
+        <Text size="small" tone="secondary">
+          phenotype m that receives the highest fitness
+        </Text>
+        <Text size="small" weight="semibold">
+          m = {m}
+        </Text>
+      </Row>
+      <input
+        type="range"
+        min={0}
+        max={32}
+        step={1}
+        value={m}
+        onChange={(e: { currentTarget: { value: string } }) => setM(Number(e.currentTarget.value))}
+        style={{ width: "100%", accentColor: theme.accent.primary }}
+      />
+      <Text size="small" tone="secondary">
+        Phenotype {m} receives ω = 8.724. Phenotype {order[1]} receives {omega[order[1]].toFixed(3)}, then phenotype {order[2]} receives {omega[order[2]].toFixed(3)}. The farthest phenotype, {far}, receives ω = {omega[far].toFixed(3)}. This m is the horizontal position on the three curves below.
+      </Text>
+      <Grid columns={4} gap={12}>
+        <Stat value={ETA_BY_PEAK[m].toFixed(2)} label="η at this m" />
+        <Stat value={D_BY_PEAK[m].toFixed(2)} label="D* (bits)" />
+        <Stat value={C_BY_PEAK[m].toFixed(5)} label="⟨C⟩* (bits)" />
+        <Stat value={(ETA_BY_PEAK[m] / 50).toFixed(3)} label="η / (4N/θ)" />
+      </Grid>
+      <LineChart
+        categories={PHENOTYPE}
+        beginAtZero
+        yMin={0}
+        yMax={9}
+        height={260}
+        showHoverGuide
+        series={[{ name: "fitness ω", data: omega }]}
+      />
+      <Text size="small" tone="tertiary">
+        Horizontal axis: phenotype, the number of 1s. Vertical axis: fitness ω. These are the same 33 Gaussian quantiles of log ω used in the results, mean 0 and standard deviation 1, handed out by distance from phenotype {m}.
+      </Text>
+      <LineChart
+        categories={PHENOTYPE}
+        beginAtZero
+        yMin={0}
+        yMax={0.16}
+        height={220}
+        showHoverGuide
+        series={[{ name: "binomial weight p_j", data: P_BINOMIAL }]}
+      />
+      <Text size="small" tone="tertiary">
+        Horizontal axis: phenotype, the number of 1s. Vertical axis: neutral weight p_j = C(32, j) / 2^32. This is the binomial weight used for every point of the sweep. Moving m does not change it.
+      </Text>
+    </Stack>
+  );
+}
 
 export default function FitnessDistributionGrid() {
   return (
@@ -188,9 +262,7 @@ export default function FitnessDistributionGrid() {
         </Stack>
         <Stack gap={8}>
           <H3>Same binomial weights, same 33 fitness numbers, highest fitness moved one phenotype at a time</H3>
-          <Text size="small" tone="secondary">
-            The 33 fitness numbers never change. They are the quantiles of a Gaussian on log ω, mean 0, standard deviation 1: the smallest is ω = 0.115 and the largest is ω = 8.72. For a point whose horizontal position is phenotype m, phenotype m receives 8.72. The next largest number goes to the phenotype closest to m. When two phenotypes are equally far from m, the smaller phenotype number receives the larger fitness. The smallest number ends on the phenotype farthest from m.
-          </Text>
+          <PeakM />
           <LineChart
             categories={PEAK_AT}
             beginAtZero={false}

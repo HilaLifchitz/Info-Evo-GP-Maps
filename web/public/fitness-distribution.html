@@ -32,6 +32,9 @@
     .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     svg { width: 100%; height: auto; display: block; }
     .axis { font: 11px system-ui, sans-serif; fill: #6e6a64; }
+    .slider { background: #fff; border: 1px solid #e4e0d8; padding: 12px 14px; margin: 12px 0; }
+    .slider .head { display: flex; justify-content: space-between; font: 14px/1.4 system-ui, sans-serif; }
+    .slider input { width: 100%; margin-top: 8px; }
     @media (max-width: 720px) { .stats, .pair { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -95,7 +98,16 @@
   </table>
 
   <h3>Same binomial weights, same 33 fitness numbers, highest fitness moved one phenotype at a time</h3>
-  <p class="muted">The 33 fitness numbers never change. They are the quantiles of a Gaussian on log ω, mean 0, standard deviation 1: the smallest is ω = 0.115 and the largest is ω = 8.72. For a point whose horizontal position is phenotype m, phenotype m receives 8.72. The next largest number goes to the phenotype closest to m. When two phenotypes are equally far from m, the smaller phenotype number receives the larger fitness. The smallest number ends on the phenotype farthest from m.</p>
+  <div class="slider">
+    <div class="head"><span>phenotype m that receives the highest fitness</span><b id="m-readout">m = 16</b></div>
+    <input id="m" type="range" min="0" max="32" step="1" value="16" />
+  </div>
+  <p class="small" id="assign-note"></p>
+  <div class="stats" id="m-stats"></div>
+  <figure id="omega-m"></figure>
+  <p class="small">Horizontal axis: phenotype, the number of 1s. Vertical axis: fitness ω. These are the same 33 Gaussian quantiles of log ω used in the results, mean 0 and standard deviation 1, handed out by distance from phenotype m.</p>
+  <figure id="p-m"></figure>
+  <p class="small">Horizontal axis: phenotype, the number of 1s. Vertical axis: neutral weight p<sub>j</sub> = C(32, j) / 2<sup>32</sup>. This is the binomial weight used for every point of the sweep. Moving m does not change it.</p>
   <figure id="eta-peak"></figure>
   <p class="small">Horizontal axis: phenotype that receives the highest fitness, ω = 8.72. Vertical axis: maintenance efficiency η. The axis starts at 10.</p>
   <figure id="d-peak"></figure>
@@ -131,13 +143,23 @@ const OMEGA_PEAK_SCALED = [0.0211,0.0329,0.0436,0.0543,0.0655,0.0777,0.0911,0.10
 const ETA_BY_PEAK = [23.58,21.1,19.15,17.5,16.09,14.87,13.82,12.98,12.37,12.0,11.84,11.85,12.0,12.28,12.67,13.07,13.34,13.35,13.11,12.77,12.46,12.25,12.18,12.27,12.55,13.08,13.86,14.88,16.09,17.5,19.15,21.1,23.58];
 const D_BY_PEAK = [47.65,42.65,38.7,35.37,32.52,30.03,27.84,25.9,24.13,22.49,20.9,19.32,17.75,16.25,14.96,14.06,13.7,13.95,14.76,16.01,17.51,19.11,20.73,22.37,24.06,25.86,27.83,30.02,32.52,35.37,38.7,42.65,47.65];
 const C_BY_PEAK = [0.04042,0.04042,0.04042,0.04042,0.04042,0.04039,0.04028,0.0399,0.03901,0.03747,0.03529,0.03261,0.02959,0.02647,0.02362,0.02151,0.02053,0.0209,0.02252,0.02507,0.0281,0.03119,0.03404,0.03647,0.03833,0.03954,0.04014,0.04036,0.04041,0.04042,0.04042,0.04042,0.04042];
+const OMEGA = [0.114623,0.184405,0.238306,0.287149,0.333937,0.380062,0.42635,0.473379,0.521609,0.571442,0.623261,0.677454,0.734426,0.794626,0.858554,0.926787,1,1.078997,1.164749,1.258454,1.361607,1.476116,1.604463,1.749959,1.917145,2.112472,2.345492,2.631151,2.994579,3.482512,4.196287,5.422851,8.724252];
 
-function chart(el, categories, series, yMin, yMax, height, reference) {
+function fitnessAt(m) {
+  const sorted = OMEGA.slice().sort((a, b) => b - a);
+  const order = [...Array(33).keys()].sort((a, b) => Math.abs(a - m) - Math.abs(b - m) || a - b);
+  const out = Array(33).fill(0);
+  order.forEach((pos, k) => { out[pos] = sorted[k]; });
+  return out;
+}
+
+function chart(el, categories, series, yMin, yMax, height, reference, marker) {
   const W = 860, H = height, L = 46, R = 12, T = 12, B = 28;
   const iw = W - L - R, ih = H - T - B;
   const n = categories.length;
   const x = i => L + (n === 1 ? iw / 2 : (i / (n - 1)) * iw);
   const y = v => T + (yMax - v) / (yMax - yMin) * ih;
+  el.replaceChildren();
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -147,13 +169,16 @@ function chart(el, categories, series, yMin, yMax, height, reference) {
   for (const tick of [yMin, (yMin + yMax) / 2, yMax]) {
     add("line", {x1:L, y1:y(tick), x2:L+iw, y2:y(tick), stroke:"#f0ece6"});
     const label = add("text", {x:L-6, y:y(tick)+4, "text-anchor":"end", class:"axis"});
-    label.textContent = Number.isInteger(tick) ? String(tick) : tick.toFixed(2);
+    label.textContent = Number.isInteger(tick) ? String(tick) : Math.abs(tick) >= 1 ? tick.toFixed(2) : tick.toFixed(3);
   }
   categories.forEach((c, i) => { if (!c) return; const t = add("text", {x:x(i), y:H-8, "text-anchor":"middle", class:"axis"}); t.textContent = c; });
   if (reference != null && reference >= yMin && reference <= yMax) {
     add("line", {x1:L, y1:y(reference), x2:L+iw, y2:y(reference), stroke:"#8a847c", "stroke-dasharray":"4 4"});
     const t = add("text", {x:L+iw, y:y(reference)-4, "text-anchor":"end", class:"axis"});
     t.textContent = "4N/θ = 50";
+  }
+  if (Number.isInteger(marker)) {
+    add("line", {x1:x(marker), y1:T, x2:x(marker), y2:T+ih, stroke:"#9f1239", "stroke-dasharray":"3 3"});
   }
   series.forEach((s, k) => {
     const d = s.data.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
@@ -205,9 +230,26 @@ chart(document.getElementById("binomial"), PHEN, [
   {name:"fitness, rising toward 32 ones", data:OMEGA_QUANTILE_SCALED},
 ], 0, 1, 260, null);
 
-chart(document.getElementById("eta-peak"), PEAK_AT, [{name:"η", data:ETA_BY_PEAK}], 10, 26, 260, null);
-chart(document.getElementById("d-peak"), PEAK_AT, [{name:"D* (bits)", data:D_BY_PEAK}], 0, 55, 260, null);
-chart(document.getElementById("c-peak"), PEAK_AT, [{name:"cost ⟨C⟩* (bits)", data:C_BY_PEAK}], 0.018, 0.044, 260, null);
+function drawPeak(m) {
+  const omega = fitnessAt(m);
+  const order = [...Array(33).keys()].sort((a, b) => Math.abs(a - m) - Math.abs(b - m) || a - b);
+  const far = order[32];
+  document.getElementById("m-readout").textContent = `m = ${m}`;
+  document.getElementById("assign-note").textContent = `Phenotype ${m} receives ω = 8.724. Phenotype ${order[1]} receives ${omega[order[1]].toFixed(3)}, then phenotype ${order[2]} receives ${omega[order[2]].toFixed(3)}. The farthest phenotype, ${far}, receives ω = ${omega[far].toFixed(3)}. This m is the dashed mark on the three curves below.`;
+  document.getElementById("m-stats").innerHTML = [
+    [ETA_BY_PEAK[m].toFixed(2), "η at this m"],
+    [D_BY_PEAK[m].toFixed(2), "D* (bits)"],
+    [C_BY_PEAK[m].toFixed(5), "⟨C⟩* (bits)"],
+    [(ETA_BY_PEAK[m] / 50).toFixed(3), "η / (4N/θ)"],
+  ].map(([v, s]) => `<div class="stat"><b>${v}</b><span>${s}</span></div>`).join("");
+  chart(document.getElementById("omega-m"), PHEN, [{name:"fitness ω", data:omega}], 0, 9, 260, null, m);
+  chart(document.getElementById("p-m"), PHEN, [{name:"binomial weight p_j", data:P_BINOMIAL}], 0, 0.16, 220, null, m);
+  chart(document.getElementById("eta-peak"), PEAK_AT, [{name:"η", data:ETA_BY_PEAK}], 10, 26, 260, null, m);
+  chart(document.getElementById("d-peak"), PEAK_AT, [{name:"D* (bits)", data:D_BY_PEAK}], 0, 55, 260, null, m);
+  chart(document.getElementById("c-peak"), PEAK_AT, [{name:"cost ⟨C⟩* (bits)", data:C_BY_PEAK}], 0.018, 0.044, 260, null, m);
+}
+document.getElementById("m").addEventListener("input", (e) => drawPeak(Number(e.target.value)));
+drawPeak(16);
 </script>
 </body>
 </html>
