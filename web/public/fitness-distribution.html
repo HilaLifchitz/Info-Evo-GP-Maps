@@ -128,6 +128,27 @@
   </table>
   <p class="small">η / (4N/θ) = η / 50. D* and the cost are both smallest when the highest fitness is on phenotype 16. The cost stays near 0.0404 bits while the highest fitness is out in either tail, then falls to 0.0205 bits at phenotype 16. η is smallest near phenotypes 10 and 22, where D* has already risen and the cost has not yet fallen as far.</p>
 
+  <h3>The same sweep with 65 phenotypes</h3>
+  <p class="muted">Same population, N = 50 and θ = 4, and the same rule for handing out the fitness list. The neutral weights are now the binomial on 64 loci, p<sub>j</sub> = C(64, j) / 2<sup>64</sup>, which peaks at phenotype 32 with weight 0.099. The 65 fitness numbers are the Gaussian quantiles of log ω, mean 0 and standard deviation 1: the smallest is ω = 0.089 and the largest is ω = 11.28.</p>
+  <figure id="eta-65"></figure>
+  <p class="small">Horizontal axis: phenotype that receives the highest fitness, ω = 11.28. Vertical axis: maintenance efficiency η. The axis starts at 10.</p>
+  <figure id="d-65"></figure>
+  <p class="small">Horizontal axis: phenotype that receives the highest fitness. Vertical axis: D* in bits.</p>
+  <figure id="c-65"></figure>
+  <p class="small">Horizontal axis: phenotype that receives the highest fitness. Vertical axis: cost ⟨C⟩* in bits per generation. The axis starts at 0.02.</p>
+  <table>
+    <thead><tr><th>phenotype with the highest fitness</th><th class="num">η</th><th class="num">D* (bits)</th><th class="num">⟨C⟩* (bits)</th><th class="num">η / (4N/θ)</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td class="num">37.05</td><td class="num">79.84</td><td class="num">0.04310</td><td class="num">0.741</td></tr>
+      <tr><td>24, lowest η on this side</td><td class="num">12.33</td><td class="num">20.94</td><td class="num">0.03398</td><td class="num">0.247</td></tr>
+      <tr><td>32, where the binomial weight is largest</td><td class="num">13.73</td><td class="num">14.96</td><td class="num">0.02179</td><td class="num">0.275</td></tr>
+      <tr><td>40, lowest η on this side</td><td class="num">12.56</td><td class="num">20.83</td><td class="num">0.03316</td><td class="num">0.251</td></tr>
+      <tr><td>64</td><td class="num">37.05</td><td class="num">79.84</td><td class="num">0.04310</td><td class="num">0.741</td></tr>
+      <tr><td>valley: lowest fitness on phenotype 32, highest toward 0 and 64</td><td class="num">31.03</td><td class="num">80.25</td><td class="num">0.05172</td><td class="num">0.621</td></tr>
+    </tbody>
+  </table>
+  <p class="small">The shape matches the 33-phenotype sweep. D* and the cost are smallest on phenotype 32, and the cost stays near 0.0431 bits through either tail. η is smallest at phenotypes 24 and 40. On the scale z = (number of 1s − 32) / 8 those phenotypes are z = −1 and z = +1. At 33 phenotypes the minima were at phenotypes 10 and 22, which are z = −1.06 and z = +1.06. η at the binomial peak stays near 13.7, and the off-peak minimum stays near 12.3. The edge is higher than before: D* there is 79.8 bits and η is 37.0, because phenotype 0 now carries weight 2<sup>−64</sup>.</p>
+
   <h2>What stays the same</h2>
   <p>Raising N raises η, and raising θ lowers it, for every distribution tried. The fraction η / (4N/θ) moves the other way: larger N, or smaller θ, puts the population deeper into strong selection, further below the limit. Changing P from 9 to 129 barely moves η for the Gaussian and the two-point distribution. The heavy-tailed distribution does move, from 11.6 down to 9.2, because a larger P reaches further into the tail.</p>
 </main>
@@ -250,6 +271,14 @@ function drawPeak(m) {
 }
 document.getElementById("m").addEventListener("input", (e) => drawPeak(Number(e.target.value)));
 drawPeak(16);
+
+const PEAK65 = Array.from({length:65}, (_, i) => i % 8 === 0 ? String(i) : "");
+const ETA65 = [37.05,34.26,31.95,29.93,28.1,26.44,24.91,23.49,22.18,20.95,19.81,18.75,17.76,16.85,16.01,15.27,14.63,14.08,13.62,13.24,12.93,12.68,12.5,12.38,12.33,12.34,12.44,12.6,12.82,13.09,13.37,13.6,13.73,13.73,13.6,13.38,13.14,12.91,12.73,12.61,12.56,12.59,12.68,12.85,13.08,13.38,13.74,14.18,14.71,15.32,16.04,16.86,17.76,18.75,19.81,20.95,22.18,23.49,24.91,26.44,28.1,29.93,31.95,34.26,37.05];
+const D65 = [79.84,73.84,68.86,64.49,60.56,56.97,53.68,50.62,47.79,45.15,42.69,40.4,38.25,36.25,34.38,32.63,30.98,29.45,28,26.66,25.39,24.21,23.08,22,20.94,19.91,18.89,17.91,16.99,16.18,15.54,15.12,14.96,15.07,15.44,16.05,16.84,17.75,18.74,19.78,20.83,21.9,23,24.14,25.34,26.62,27.97,29.42,30.97,32.61,34.37,36.25,38.25,40.4,42.69,45.15,47.79,50.62,53.68,56.97,60.56,64.49,68.86,73.84,79.84];
+const C65 = [0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.04308,0.04304,0.04294,0.04273,0.04236,0.04182,0.04111,0.04026,0.03928,0.03817,0.03694,0.03554,0.03398,0.03226,0.03039,0.02844,0.0265,0.02473,0.02326,0.02224,0.02179,0.02195,0.02271,0.02398,0.02563,0.0275,0.02945,0.03137,0.03316,0.0348,0.03627,0.03758,0.03874,0.03978,0.0407,0.04149,0.04211,0.04257,0.04285,0.043,0.04307,0.04309,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431,0.0431];
+chart(document.getElementById("eta-65"), PEAK65, [{name:"η", data:ETA65}], 10, 40, 260, null);
+chart(document.getElementById("d-65"), PEAK65, [{name:"D* (bits)", data:D65}], 0, 85, 260, null);
+chart(document.getElementById("c-65"), PEAK65, [{name:"cost ⟨C⟩* (bits)", data:C65}], 0.02, 0.046, 260, null);
 </script>
 </body>
 </html>

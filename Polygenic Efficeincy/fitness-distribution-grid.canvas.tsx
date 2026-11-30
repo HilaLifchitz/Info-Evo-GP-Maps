@@ -22,6 +22,14 @@ const D_BY_PEAK = [47.65, 42.65, 38.7, 35.37, 32.52, 30.03, 27.84, 25.9, 24.13, 
 
 const C_BY_PEAK = [0.04042, 0.04042, 0.04042, 0.04042, 0.04042, 0.04039, 0.04028, 0.0399, 0.03901, 0.03747, 0.03529, 0.03261, 0.02959, 0.02647, 0.02362, 0.02151, 0.02053, 0.0209, 0.02252, 0.02507, 0.0281, 0.03119, 0.03404, 0.03647, 0.03833, 0.03954, 0.04014, 0.04036, 0.04041, 0.04042, 0.04042, 0.04042, 0.04042];
 
+const PEAK65 = Array.from({ length: 65 }, (_, i) => (i % 8 === 0 ? String(i) : ""));
+
+const ETA65 = [37.05, 34.26, 31.95, 29.93, 28.1, 26.44, 24.91, 23.49, 22.18, 20.95, 19.81, 18.75, 17.76, 16.85, 16.01, 15.27, 14.63, 14.08, 13.62, 13.24, 12.93, 12.68, 12.5, 12.38, 12.33, 12.34, 12.44, 12.6, 12.82, 13.09, 13.37, 13.6, 13.73, 13.73, 13.6, 13.38, 13.14, 12.91, 12.73, 12.61, 12.56, 12.59, 12.68, 12.85, 13.08, 13.38, 13.74, 14.18, 14.71, 15.32, 16.04, 16.86, 17.76, 18.75, 19.81, 20.95, 22.18, 23.49, 24.91, 26.44, 28.1, 29.93, 31.95, 34.26, 37.05];
+
+const D65 = [79.84, 73.84, 68.86, 64.49, 60.56, 56.97, 53.68, 50.62, 47.79, 45.15, 42.69, 40.4, 38.25, 36.25, 34.38, 32.63, 30.98, 29.45, 28.0, 26.66, 25.39, 24.21, 23.08, 22.0, 20.94, 19.91, 18.89, 17.91, 16.99, 16.18, 15.54, 15.12, 14.96, 15.07, 15.44, 16.05, 16.84, 17.75, 18.74, 19.78, 20.83, 21.9, 23.0, 24.14, 25.34, 26.62, 27.97, 29.42, 30.97, 32.61, 34.37, 36.25, 38.25, 40.4, 42.69, 45.15, 47.79, 50.62, 53.68, 56.97, 60.56, 64.49, 68.86, 73.84, 79.84];
+
+const C65 = [0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.04308, 0.04304, 0.04294, 0.04273, 0.04236, 0.04182, 0.04111, 0.04026, 0.03928, 0.03817, 0.03694, 0.03554, 0.03398, 0.03226, 0.03039, 0.02844, 0.0265, 0.02473, 0.02326, 0.02224, 0.02179, 0.02195, 0.02271, 0.02398, 0.02563, 0.0275, 0.02945, 0.03137, 0.03316, 0.0348, 0.03627, 0.03758, 0.03874, 0.03978, 0.0407, 0.04149, 0.04211, 0.04257, 0.04285, 0.043, 0.04307, 0.04309, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431, 0.0431];
+
 const OMEGA = [0.114623, 0.184405, 0.238306, 0.287149, 0.333937, 0.380062, 0.42635, 0.473379, 0.521609, 0.571442, 0.623261, 0.677454, 0.734426, 0.794626, 0.858554, 0.926787, 1, 1.078997, 1.164749, 1.258454, 1.361607, 1.476116, 1.604463, 1.749959, 1.917145, 2.112472, 2.345492, 2.631151, 2.994579, 3.482512, 4.196287, 5.422851, 8.724252];
 
 function fitnessAt(m: number): number[] {
@@ -312,6 +320,61 @@ export default function FitnessDistributionGrid() {
           />
           <Text size="small" tone="tertiary">
             η / (4N/θ) = η / 50. D* and the cost are both smallest when the highest fitness is on phenotype 16. The cost stays near 0.0404 bits while the highest fitness is out in either tail, then falls to 0.0205 bits at phenotype 16. η is smallest near phenotypes 10 and 22, where D* has already risen and the cost has not yet fallen as far.
+          </Text>
+        </Stack>
+        <Stack gap={8}>
+          <H3>The same sweep with 65 phenotypes</H3>
+          <Text size="small" tone="secondary">
+            Same population, N = 50 and θ = 4, and the same rule for handing out the fitness list. The neutral weights are now the binomial on 64 loci, p_j = C(64, j) / 2^64, which peaks at phenotype 32 with weight 0.099. The 65 fitness numbers are the Gaussian quantiles of log ω, mean 0 and standard deviation 1: the smallest is ω = 0.089 and the largest is ω = 11.28.
+          </Text>
+          <LineChart
+            categories={PEAK65}
+            beginAtZero={false}
+            yMin={10}
+            yMax={40}
+            height={260}
+            series={[{ name: "η", data: ETA65 }]}
+          />
+          <Text size="small" tone="tertiary">
+            Horizontal axis: phenotype that receives the highest fitness, ω = 11.28. Vertical axis: maintenance efficiency η. The axis starts at 10.
+          </Text>
+          <LineChart
+            categories={PEAK65}
+            beginAtZero={false}
+            yMin={0}
+            yMax={85}
+            height={260}
+            series={[{ name: "D* (bits)", data: D65 }]}
+          />
+          <Text size="small" tone="tertiary">
+            Horizontal axis: phenotype that receives the highest fitness. Vertical axis: D* in bits.
+          </Text>
+          <LineChart
+            categories={PEAK65}
+            beginAtZero={false}
+            yMin={0.02}
+            yMax={0.046}
+            height={260}
+            series={[{ name: "⟨C⟩* (bits)", data: C65 }]}
+          />
+          <Text size="small" tone="tertiary">
+            Horizontal axis: phenotype that receives the highest fitness. Vertical axis: cost ⟨C⟩* in bits per generation. The axis starts at 0.02.
+          </Text>
+          <Table
+            headers={["phenotype with the highest fitness", "η", "D* (bits)", "⟨C⟩* (bits)", "η / (4N/θ)"]}
+            columnAlign={["left", "right", "right", "right", "right"]}
+            rows={[
+              ["0", "37.05", "79.84", "0.04310", "0.741"],
+              ["24, lowest η on this side", "12.33", "20.94", "0.03398", "0.247"],
+              ["32, where the binomial weight is largest", "13.73", "14.96", "0.02179", "0.275"],
+              ["40, lowest η on this side", "12.56", "20.83", "0.03316", "0.251"],
+              ["64", "37.05", "79.84", "0.04310", "0.741"],
+              ["valley: lowest fitness on phenotype 32, highest toward 0 and 64", "31.03", "80.25", "0.05172", "0.621"],
+            ]}
+            striped
+          />
+          <Text size="small" tone="tertiary">
+            The shape matches the 33-phenotype sweep. D* and the cost are smallest on phenotype 32, and the cost stays near 0.0431 bits through either tail. η is smallest at phenotypes 24 and 40. On the scale z = (number of 1s − 32) / 8 those phenotypes are z = −1 and z = +1. At 33 phenotypes the minima were at phenotypes 10 and 22, which are z = −1.06 and z = +1.06. η at the binomial peak stays near 13.7, and the off-peak minimum stays near 12.3. The edge is higher than before: D* there is 79.8 bits and η is 37.0, because phenotype 0 now carries weight 2^−64.
           </Text>
         </Stack>
       </Stack>
