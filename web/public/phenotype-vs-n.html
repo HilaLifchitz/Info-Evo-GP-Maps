@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Phenotype distribution as the number of loci grows</title>
+<style>
+  body { margin: 0; background: #f7f6f3; color: #1c1b19; font: 16px/1.5 Georgia, serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 18px 72px; }
+  h1 { font-size: 30px; font-weight: 500; margin: 0 0 8px; }
+  h2 { font-size: 20px; font-weight: 500; margin: 28px 0 8px; }
+  .muted { color: #5c5852; }
+  .small { font: 14px/1.4 system-ui, sans-serif; color: #5c5852; }
+  .layout { display: grid; grid-template-columns: minmax(0,1fr) 280px; gap: 20px; align-items: start; }
+  .panel { background: #fff; border: 1px solid #e4e0d8; padding: 12px 14px; }
+  label { display: flex; justify-content: space-between; font: 13px system-ui, sans-serif; color: #5c5852; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  button, .pill { font: 13px system-ui, sans-serif; border: 1px solid #d9d4cb; background: #fff; padding: 4px 8px; cursor: pointer; }
+  .pill.on { background: #1c1b19; color: #fff; border-color: #1c1b19; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+  .stat { background: #fff; border: 1px solid #e4e0d8; padding: 10px 12px; }
+  .stat b { display: block; font-size: 22px; font-weight: 500; }
+  .stat span { font: 12px/1.3 system-ui, sans-serif; color: #5c5852; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font: 13px system-ui, sans-serif; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #ece8e1; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  svg { width: 100%; height: auto; background: #fff; border: 1px solid #e4e0d8; }
+  .legend span { margin-right: 14px; }
+  .sw { display: inline-block; width: 14px; height: 8px; margin-right: 4px; vertical-align: middle; }
+  @media (max-width: 800px) { .layout, .stats { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phenotype distribution as the number of loci grows</h1>
+  <p class="muted">Genotypes are binary strings of length n. Phenotype class k is the Hamming weight, z = (k − n/2)/√n, so there are P = n + 1 classes. Neutral weights are p<sub>k</sub> = C(n, k)/2<sup>n</sup>. The selected equilibrium uses weight W<sup>2N</sup> and θ = 4. Fitness is ω(z) = exp(−(z − z*)² / (2 V<sub>s</sub>)).</p>
+  <div class="layout">
+    <div>
+      <p class="legend small">
+        <span><i class="sw" style="background:#b7b2aa"></i>neutral p<sub>k</sub></span>
+        <span><i class="sw" style="background:#1f4e79"></i>selected E[Y<sub>k</sub>]</span>
+        <span><i class="sw" style="background:#b45309"></i>fitness ω, right axis</span>
+      </p>
+      <svg id="plot" viewBox="0 0 760 320"></svg>
+    </div>
+    <div class="panel">
+      <label>n loci (log scale) <b id="nlab"></b></label>
+      <input id="n" type="range" min="0" max="10" step="0.01" value="4" />
+      <div class="row">
+        <button id="nm">n − 1</button>
+        <button id="np">n + 1</button>
+        <button id="parity">to odd</button>
+      </div>
+      <label>population size N <b id="Nlab"></b></label>
+      <input id="N" type="range" min="5" max="200" step="5" value="50" />
+      <p class="small">fitness width V<sub>s</sub></p>
+      <div class="row" id="vs"></div>
+      <label>optimum z* <b id="zlab"></b></label>
+      <input id="z" type="range" min="-1" max="1" step="0.01" value="0" />
+      <div class="row">
+        <button class="pill on" id="z0">z* = 0</button>
+        <button id="zmid">midway between classes</button>
+      </div>
+    </div>
+  </div>
+  <h2 id="eqtitle"></h2>
+  <div class="stats" id="stats"></div>
+  <h2>Same fitness landscape, different n</h2>
+  <p class="small" id="tablecap"></p>
+  <div style="overflow:auto"><table id="tbl"></table></div>
+</main>
+<script>
+const THETA = 4;
+const FD = (() => { const fact = x => { let f=1; for (let i=2;i<=x;i++) f*=i; return f; }; const p=8, w=[]; for (let j=1;j<=p;j++) w.push(((j%2?1:-1)*fact(p)**2)/(j*fact(p-j)*fact(p+j))); return w; })();
+function solve(n, N, vs, zStar) {
+  const m = Math.round(2*N), P = n+1, sq = Math.sqrt(n);
+  const z=[], p=[], logw=[]; let lb=0;
+  for (let k=0;k<=n;k++) {
+    if (k>0) lb += Math.log((n-k+1)/k);
+    z.push((k-n/2)/sq); p.push(Math.exp(lb-n*Math.LN2));
+    logw.push(-((z[k]-zStar)**2)/(2*vs));
+  }
+  let mx=-Infinity; for (const v of logw) mx=Math.max(mx,v);
+  const omega = logw.map(v => Math.exp(v-mx));
+  const alpha = p.map(v => THETA*v);
+  const top = m+8, kappa=new Float64Array(top+1);
+  for (let k=0;k<=n;k++) {
+    if (alpha[k]<1e-300) continue;
+    let w=1;
+    for (let r=1;r<=top;r++) { w*=omega[k]; if (w<1e-300) break; kappa[r]+=alpha[k]*w; }
+  }
+  const u=new Float64Array(top+1); u[0]=1;
+  for (let i=1;i<=top;i++) { let s=0; for (let r=1;r<=i;r++) s+=kappa[r]*u[i-r]; u[i]=s/i; }
+  const denom=(THETA+m)*u[m];
+  const sel=omega.map((w,k)=>{ let acc=u[0]; for (let i=1;i<=m;i++) acc=acc*w+u[i]; return (alpha[k]*acc)/denom; });
+  const logRatio=new Float64Array(top+1);
+  for (let s=1;s<=top;s++) logRatio[s]=logRatio[s-1]+Math.log(s/(THETA+s-1));
+  const logZ=s=>logRatio[s]+Math.log(u[s]);
+  let eLogW=0; for (let j=1;j<=8;j++) eLogW += FD[j-1]*(logZ(m+j)-logZ(m-j));
+  let eA=0;
+  for (let k=0;k<=n;k++) {
+    if (alpha[k]<1e-300 || omega[k]===0) continue;
+    let acc=u[0]; for (let i=1;i<m;i++) acc=acc*omega[k]+u[i];
+    eA += alpha[k]*omega[k]*(logw[k]-mx)*acc;
+  }
+  eA /= m*u[m];
+  const fitTerm=(m*eLogW)/Math.LN2, rarity=-logZ(m)/Math.LN2, D=fitTerm+rarity, C=(eA-eLogW)/Math.LN2;
+  let selMean=0, selM2=0, bestK=0;
+  for (let k=0;k<=n;k++) { selMean+=sel[k]*z[k]; selM2+=sel[k]*z[k]*z[k]; if (logw[k]>logw[bestK]) bestK=k; }
+  const halfWidth=Math.sqrt(2*vs*Math.LN2); let nearPeak=0;
+  for (let k=0;k<=n;k++) if (Math.abs(z[k]-zStar)<halfWidth) nearPeak++;
+  return {n,P,z,p,omega:logw.map(v=>Math.exp(v)),sel,meanW:(((m+1)*u[m+1])/denom)*Math.exp(mx),selMean,selSd:Math.sqrt(Math.max(selM2-selMean*selMean,0)),bestOmega:Math.exp(mx),pBest:p[bestK],selBest:sel[bestK],nearPeak,onClass:Math.abs(z[bestK]-zStar)<1e-9,D,C,eta:D/(N*C),fitTerm:fitTerm+(m*mx)/Math.LN2,rarity:rarity-(m*mx)/Math.LN2};
+}
+const fmt=(x,d=3)=>!Number.isFinite(x)?"—":(x!==0&&(Math.abs(x)<1e-3||Math.abs(x)>=1e4))?x.toExponential(2):x.toFixed(d);
+let n=16, N=50, vs=0.0625, zStar=0;
+const $ = id => document.getElementById(id);
+function draw() {
+  const model = solve(n, N, vs, zStar);
+  const W=760,H=320,L=58,R=52,T=14,B=40,pw=W-L-R,ph=H-T-B;
+  const xLo=-2, xHi=2, xs=x=>L+((x-xLo)/(xHi-xLo))*pw;
+  const yMax=Math.max(...model.p, ...model.sel)*1.08 || 1;
+  const ys=y=>T+ph-(y/yMax)*ph, yFit=w=>T+ph-w*ph;
+  const ns="http://www.w3.org/2000/svg";
+  const svg=$("plot"); svg.innerHTML="";
+  const add=(name,attrs)=>{const e=document.createElementNS(ns,name); for (const k in attrs) e.setAttribute(k,attrs[k]); svg.appendChild(e); return e;};
+  add("line",{x1:L,y1:T+ph,x2:L+pw,y2:T+ph,stroke:"#d9d4cb"});
+  for (const x of [-2,-1,0,1,2]) { const t=add("text",{x:xs(x),y:H-10,"text-anchor":"middle",fill:"#6e6a64","font-size":"11"}); t.textContent=x; }
+  const barW=Math.max(2, Math.min(26, (pw/4)/Math.sqrt(n)*0.7));
+  model.z.forEach((zz,k)=>{
+    if (zz<xLo||zz>xHi) return;
+    add("rect",{x:xs(zz)-barW/2,y:ys(model.p[k]),width:barW,height:Math.max(0,T+ph-ys(model.p[k])),fill:"#b7b2aa"});
+    add("line",{x1:xs(zz),x2:xs(zz),y1:ys(model.sel[k]),y2:T+ph,stroke:"#1f4e79","stroke-width":"2"});
+  });
+  let d="";
+  for (let i=0;i<=240;i++){ const x=xLo+(xHi-xLo)*i/240; const w=Math.exp(-((x-zStar)**2)/(2*vs)); d += (i?"L":"M")+xs(x).toFixed(1)+","+yFit(w).toFixed(1)+" "; }
+  add("path",{d,fill:"none",stroke:"#b45309","stroke-width":"2","stroke-dasharray":"5 3"});
+  add("line",{x1:xs(zStar),x2:xs(zStar),y1:T,y2:T+ph,stroke:"#b45309","stroke-dasharray":"2 3"});
+  $("nlab").textContent = `n = ${n}, P = ${n+1}`;
+  $("Nlab").textContent = `N = ${N}`;
+  $("zlab").textContent = `z* = ${zStar.toFixed(2)}`;
+  $("parity").textContent = n%2===0 ? "to odd" : "to even";
+  $("eqtitle").textContent = `Equilibrium at n = ${n} (P = ${n+1})`;
+  const cards = [
+    [fmt(model.D)+" bits", "information D*"],
+    [fmt(model.C,5)+" bits", "cost per generation"],
+    [fmt(model.eta), "η = D* / (N × cost)"],
+    [fmt(1/Math.sqrt(n)), "class spacing 1/√n"],
+    [fmt(model.bestOmega), model.onClass ? "best fitness, on z*" : "best fitness, off z*"],
+    [fmt(model.pBest,4), "neutral weight of the best class"],
+    [fmt(model.selBest), "selected frequency of the best class"],
+    [String(model.nearPeak), "classes with ω > 1/2"],
+    [fmt(model.selSd), "selected sd of z"],
+  ];
+  $("stats").innerHTML = cards.map(([v,l])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  const nsList=[4,5,8,9,16,17,32,33,64,65,128,129,256];
+  $("tablecap").textContent = `N = ${N}, V_s = ${vs}, z* = ${zStar.toFixed(2)}.`;
+  let html = "<tr><th>n</th><th>P</th><th>best ω</th><th>neutral p</th><th>selected</th><th>D*</th><th>cost</th><th>η</th></tr>";
+  for (const nn of nsList) {
+    const r = solve(nn, N, vs, zStar);
+    html += `<tr><td>${nn}</td><td>${nn+1}</td><td>${fmt(r.bestOmega)}</td><td>${fmt(r.pBest,4)}</td><td>${fmt(r.selBest)}</td><td>${fmt(r.D)}</td><td>${fmt(r.C,5)}</td><td>${fmt(r.eta)}</td></tr>`;
+  }
+  $("tbl").innerHTML = html;
+}
+function setN(v){ n=Math.max(1,Math.min(1024,Math.round(v))); $("n").value=Math.log2(n); draw(); }
+$("n").oninput=()=>setN(2**Number($("n").value));
+$("nm").onclick=()=>setN(n-1);
+$("np").onclick=()=>setN(n+1);
+$("parity").onclick=()=>setN(n%2===0?n+1:n-1);
+$("N").oninput=()=>{ N=Number($("N").value); draw(); };
+for (const v of [0.02,0.0625,0.25,1]) {
+  const b=document.createElement("button"); b.className="pill"+(v===vs?" on":""); b.textContent=v;
+  b.onclick=()=>{ vs=v; for (const c of $("vs").children) c.classList.toggle("on", Number(c.textContent)===v); draw(); };
+  $("vs").appendChild(b);
+}
+$("z").oninput=()=>{ zStar=Number($("z").value); $("z0").classList.toggle("on", zStar===0); draw(); };
+$("z0").onclick=()=>{ zStar=0; $("z").value=0; $("z0").classList.add("on"); draw(); };
+$("zmid").onclick=()=>{ zStar=n%2===0?1/(2*Math.sqrt(n)):1/Math.sqrt(n); $("z").value=zStar; $("z0").classList.remove("on"); draw(); };
+draw();
+</script>
+</body>
+</html>

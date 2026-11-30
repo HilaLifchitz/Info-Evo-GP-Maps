@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>How the spread of fitness across phenotypes sets maintenance efficiency</title>
+<style>
+  body { margin: 0; background: #f7f6f3; color: #1c1b19; font: 16px/1.5 Georgia, serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 32px 18px 72px; }
+  h1 { font-size: 28px; font-weight: 500; line-height: 1.25; margin: 0 0 8px; }
+  .muted { color: #5c5852; }
+  .small { font: 14px/1.4 system-ui, sans-serif; color: #5c5852; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
+  .box { background: #fff; border: 1px solid #e4e0d8; padding: 12px; }
+  label { display: flex; justify-content: space-between; font: 13px system-ui, sans-serif; color: #5c5852; }
+  input[type=range] { width: 100%; }
+  select { width: 100%; font: 14px system-ui, sans-serif; padding: 4px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+  .stat { background: #fff; border: 1px solid #e4e0d8; padding: 10px 12px; }
+  .stat b { display: block; font-size: 22px; font-weight: 500; }
+  .stat span { font: 12px/1.3 system-ui, sans-serif; color: #5c5852; }
+  svg { width: 100%; height: auto; background: #fff; border: 1px solid #e4e0d8; }
+  @media (max-width: 720px) { .controls, .stats { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>How the spread of fitness across phenotypes sets maintenance efficiency</h1>
+  <p class="muted">Phenotype j is the number of 1s. The neutral weights and the fitness values are chosen separately. This page is the public view of that canvas: population size, the weight distribution, a Gaussian list of log-fitness values, and which phenotype receives the highest fitness. Defaults are P = 33, N = 50, θ = 4.</p>
+  <div class="controls">
+    <div class="box">
+      <label>phenotypes P <b id="Plab"></b></label>
+      <input id="P" type="range" min="3" max="65" step="2" value="33" />
+      <label>population N <b id="Nlab"></b></label>
+      <input id="N" type="range" min="5" max="150" step="5" value="50" />
+      <label>mutation θ <b id="thlab"></b></label>
+      <input id="th" type="range" min="0.5" max="16" step="0.5" value="4" />
+    </div>
+    <div class="box">
+      <p class="small">neutral weights</p>
+      <select id="pkind">
+        <option value="uniform">uniform, 1/P</option>
+        <option value="binomial">binomial, C(P−1, j) / 2^(P−1)</option>
+      </select>
+      <p class="small">fitness list</p>
+      <select id="fit">
+        <option value="quantiles">Gaussian quantiles of log ω</option>
+        <option value="tied">k phenotypes at fitness 1, the rest at a background</option>
+      </select>
+      <label>spread σ of log ω, or background fitness <b id="slab"></b></label>
+      <input id="sigma" type="range" min="0.05" max="4" step="0.05" value="1" />
+      <label id="klab">phenotypes at fitness 1 <b id="klabv"></b></label>
+      <input id="k" type="range" min="1" max="32" step="1" value="1" />
+      <p class="small">where the highest fitness goes</p>
+      <select id="arr">
+        <option value="none">as constructed: low fitness at 0 ones, high at the right</option>
+        <option value="peak">highest fitness on the middle phenotype</option>
+      </select>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <p class="small" id="note"></p>
+  <svg id="plot" viewBox="0 0 860 280"></svg>
+  <p class="small">Grey is the neutral weight, scaled to its own maximum. Blue is fitness, scaled to its own maximum. Horizontal axis: phenotype, the number of 1s.</p>
+</main>
+<script>
+function normInv(p) {
+  const a=[-3.969683028665376e1,2.209460984245205e2,-2.759285104469687e2,1.38357751867269e2,-3.066479806614716e1,2.506628277459239];
+  const b=[-5.447609879822406e1,1.615858368580409e2,-1.556989798598866e2,6.680131188771972e1,-1.328068155288572e1];
+  const c=[-7.784894002430293e-3,-0.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783];
+  const d=[7.784695709041462e-3,0.3224671290700398,2.445134137142996,3.754408661907416];
+  const plow=0.02425;
+  if (p<plow) { const q=Math.sqrt(-2*Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if (p>1-plow) { const q=Math.sqrt(-2*Math.log(1-p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  const q=p-0.5, r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+function binom(P) {
+  const n=P-1, p=[]; let lb=0;
+  for (let j=0;j<P;j++) { if (j) lb += Math.log((n-j+1)/j); p.push(Math.exp(lb-n*Math.LN2)); }
+  return p;
+}
+function quantiles(P, sigma) { return Array.from({length:P}, (_,j)=> sigma*normInv((j+0.5)/P)); }
+function tied(P, k, bg) { const lw=Math.log(bg); return Array.from({length:P}, (_,j)=> j<k ? 0 : lw); }
+function peakAt(lw, center) {
+  const sorted=[...lw].sort((a,b)=>b-a);
+  const order=[...lw.keys()].sort((a,b)=>Math.abs(a-center)-Math.abs(b-center) || a-b);
+  const out=new Array(lw.length);
+  order.forEach((pos,i)=>out[pos]=sorted[i]);
+  return out;
+}
+const FD=(()=>{const fact=x=>{let f=1;for(let i=2;i<=x;i++)f*=i;return f;};const p=8,w=[];for(let j=1;j<=p;j++)w.push(((j%2?1:-1)*fact(p)**2)/(j*fact(p-j)*fact(p+j)));return w;})();
+function solve(p, logw, N, theta) {
+  const P=p.length, m=Math.round(2*N);
+  const s=p.reduce((a,b)=>a+b,0), pn=p.map(x=>x/s);
+  const lmax=Math.max(...logw);
+  const w=logw.map(l=>Math.exp(l-lmax));
+  const alpha=pn.map(x=>theta*x);
+  if (Math.min(...w)===1) return {eta:null,D:0,C:0,ceiling:4*N/theta};
+  const top=m+8, kappa=new Float64Array(top+1);
+  for (let j=0;j<P;j++){ if(alpha[j]<1e-300) continue; let ww=1; for(let r=1;r<=top;r++){ ww*=w[j]; if(ww<1e-300) break; kappa[r]+=alpha[j]*ww; } }
+  const u=new Float64Array(top+1); u[0]=1;
+  for (let i=1;i<=top;i++){ let acc=0; for(let r=1;r<=i;r++) acc+=kappa[r]*u[i-r]; u[i]=acc/i; }
+  const logRatio=new Float64Array(top+1);
+  for (let t=1;t<=top;t++) logRatio[t]=logRatio[t-1]+Math.log(t/(theta+t-1));
+  const logZ=t=>logRatio[t]+Math.log(u[t]);
+  let eHat=0; for (let j=1;j<=8;j++) eHat += FD[j-1]*(logZ(m+j)-logZ(m-j));
+  let eA=0;
+  for (let j=0;j<P;j++){ if(alpha[j]<1e-300) continue; let acc=u[0]; for(let i=1;i<m;i++) acc=acc*w[j]+u[i]; eA += alpha[j]*w[j]*(logw[j]-lmax)*acc; }
+  eA /= m*u[m];
+  const D=(m*eHat - logZ(m))/Math.LN2;
+  const C=(eA-eHat)/Math.LN2;
+  return {eta: C>0 ? D/(N*C) : null, D, C, ceiling: 4*N/theta, w: logw.map(l=>Math.exp(l)), p: pn};
+}
+function draw() {
+  const P=Number(document.getElementById("P").value);
+  const N=Number(document.getElementById("N").value);
+  const theta=Number(document.getElementById("th").value);
+  const pkind=document.getElementById("pkind").value;
+  const fit=document.getElementById("fit").value;
+  const sigma=Number(document.getElementById("sigma").value);
+  let k=Number(document.getElementById("k").value);
+  k=Math.min(k, P-1);
+  const arr=document.getElementById("arr").value;
+  document.getElementById("Plab").textContent=P;
+  document.getElementById("Nlab").textContent=N;
+  document.getElementById("thlab").textContent=theta;
+  document.getElementById("k").max=String(P-1);
+  document.getElementById("klabv").textContent=k;
+  document.getElementById("k").style.display = fit==="tied" ? "" : "none";
+  document.getElementById("klab").style.display = fit==="tied" ? "" : "none";
+  const sig = document.getElementById("sigma");
+  if (fit==="tied") { sig.min="0.01"; sig.max="0.9"; sig.step="0.01"; }
+  else { sig.min="0.05"; sig.max="4"; sig.step="0.05"; }
+  const spread = fit==="tied" ? Math.min(Number(sig.value), 0.9) : Number(sig.value);
+  document.getElementById("slab").textContent = spread.toFixed(2);
+  const p = pkind==="binomial" ? binom(P) : Array(P).fill(1/P);
+  let lw = fit==="tied" ? tied(P, k, spread) : quantiles(P, spread);
+  if (arr==="peak") lw = peakAt(lw, (P-1)/2);
+  const r = solve(p, lw, N, theta);
+  const ratio = r.eta==null ? "—" : (r.eta/r.ceiling).toFixed(3);
+  document.getElementById("stats").innerHTML = [
+    [r.eta==null?"—":r.eta.toFixed(2), "η"],
+    [r.D.toFixed(2)+" bits", "D*"],
+    [r.C.toFixed(5)+" bits", "cost"],
+    [ratio, "η / (4N/θ)"],
+  ].map(([v,l])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  document.getElementById("note").textContent = `Ceiling 4N/θ = ${r.ceiling.toFixed(2)}. ${pkind==="uniform"?"Uniform weights: reordering the fitness list does not change η.":"Binomial weights: the order of the fitness list changes η."}`;
+  const ns="http://www.w3.org/2000/svg", W=860,H=280,L=36,R=12,T=12,B=28,iw=W-L-R,ih=H-T-B;
+  const svg=document.getElementById("plot"); svg.innerHTML="";
+  const add=(name,attrs)=>{const e=document.createElementNS(ns,name); for(const k in attrs)e.setAttribute(k,attrs[k]); svg.appendChild(e); return e;};
+  const pmax=Math.max(...r.p), wmax=Math.max(...r.w);
+  const x=i=>L+(P===1?iw/2:(i/(P-1))*iw);
+  const y=v=>T+(1-v)*ih;
+  add("line",{x1:L,y1:T+ih,x2:L+iw,y2:T+ih,stroke:"#d9d4cb"});
+  let dp="", dw="";
+  r.p.forEach((v,i)=>{ dp += (i?"L":"M")+x(i).toFixed(1)+","+y(v/pmax).toFixed(1)+" "; });
+  r.w.forEach((v,i)=>{ dw += (i?"L":"M")+x(i).toFixed(1)+","+y(v/wmax).toFixed(1)+" "; });
+  add("path",{d:dp,fill:"none",stroke:"#8a847c","stroke-width":"2"});
+  add("path",{d:dw,fill:"none",stroke:"#1f4e79","stroke-width":"2"});
+  for (const lab of [0, Math.floor((P-1)/2), P-1]) {
+    const t=add("text",{x:x(lab),y:H-8,"text-anchor":"middle",fill:"#6e6a64","font-size":"11"}); t.textContent=lab;
+  }
+}
+["P","N","th","sigma","k"].forEach(id=>document.getElementById(id).oninput=draw);
+["pkind","fit","arr"].forEach(id=>document.getElementById(id).onchange=draw);
+draw();
+</script>
+</body>
+</html>
