@@ -20,6 +20,8 @@ const ETA_BY_PEAK = [23.58, 21.1, 19.15, 17.5, 16.09, 14.87, 13.82, 12.98, 12.37
 
 const D_BY_PEAK = [47.65, 42.65, 38.7, 35.37, 32.52, 30.03, 27.84, 25.9, 24.13, 22.49, 20.9, 19.32, 17.75, 16.25, 14.96, 14.06, 13.7, 13.95, 14.76, 16.01, 17.51, 19.11, 20.73, 22.37, 24.06, 25.86, 27.83, 30.02, 32.52, 35.37, 38.7, 42.65, 47.65];
 
+const C_BY_PEAK = [0.04042, 0.04042, 0.04042, 0.04042, 0.04042, 0.04039, 0.04028, 0.0399, 0.03901, 0.03747, 0.03529, 0.03261, 0.02959, 0.02647, 0.02362, 0.02151, 0.02053, 0.0209, 0.02252, 0.02507, 0.0281, 0.03119, 0.03404, 0.03647, 0.03833, 0.03954, 0.04014, 0.04036, 0.04041, 0.04042, 0.04042, 0.04042, 0.04042];
+
 export default function FitnessDistributionGrid() {
   return (
     <Stack gap={24}>
@@ -187,7 +189,7 @@ export default function FitnessDistributionGrid() {
         <Stack gap={8}>
           <H3>Same binomial weights, same 33 fitness numbers, highest fitness moved one phenotype at a time</H3>
           <Text size="small" tone="secondary">
-            The 33 fitness numbers are the quantiles of a Gaussian on log ω, mean 0, standard deviation 1. Phenotype j would receive quantile (j + ½)/33 if they were left in that order. Each point below keeps every one of those numbers and moves the largest one onto the phenotype on the horizontal axis. The next largest goes to the nearest phenotype, then the next nearest.
+            The 33 fitness numbers never change. They are the quantiles of a Gaussian on log ω, mean 0, standard deviation 1: the smallest is ω = 0.115 and the largest is ω = 8.72. For a point whose horizontal position is phenotype m, phenotype m receives 8.72. The next largest number goes to the phenotype closest to m. When two phenotypes are equally far from m, the smaller phenotype number receives the larger fitness. The smallest number ends on the phenotype farthest from m.
           </Text>
           <LineChart
             categories={PEAK_AT}
@@ -211,22 +213,33 @@ export default function FitnessDistributionGrid() {
           <Text size="small" tone="tertiary">
             Horizontal axis: phenotype that receives the highest fitness. Vertical axis: D* in bits.
           </Text>
+          <LineChart
+            categories={PEAK_AT}
+            beginAtZero={false}
+            yMin={0.018}
+            yMax={0.044}
+            height={260}
+            series={[{ name: "⟨C⟩* (bits)", data: C_BY_PEAK }]}
+          />
+          <Text size="small" tone="tertiary">
+            Horizontal axis: phenotype that receives the highest fitness. Vertical axis: cost ⟨C⟩* in bits per generation. The axis starts at 0.018.
+          </Text>
           <Table
-            headers={["phenotype with the highest fitness", "η", "D* (bits)", "η / (4N/θ)"]}
-            columnAlign={["left", "right", "right", "right"]}
+            headers={["phenotype with the highest fitness", "η", "D* (bits)", "⟨C⟩* (bits)", "η / (4N/θ)"]}
+            columnAlign={["left", "right", "right", "right", "right"]}
             rows={[
-              ["0", "23.58", "47.65", "0.472"],
-              ["8", "12.37", "24.13", "0.247"],
-              ["10, lowest η on this side", "11.84", "20.90", "0.237"],
-              ["16, where the binomial weight is largest", "13.34", "13.70", "0.267"],
-              ["22, lowest η on this side", "12.18", "20.73", "0.244"],
-              ["32, the right-hand panel above", "23.58", "47.65", "0.472"],
-              ["valley: lowest fitness on phenotype 16, highest on 0 and 32", "19.43", "48.16", "0.389"],
+              ["0", "23.58", "47.65", "0.04042", "0.472"],
+              ["8", "12.37", "24.13", "0.03901", "0.247"],
+              ["10, lowest η on this side", "11.84", "20.90", "0.03529", "0.237"],
+              ["16, where the binomial weight is largest", "13.34", "13.70", "0.02053", "0.267"],
+              ["22, lowest η on this side", "12.18", "20.73", "0.03404", "0.244"],
+              ["32", "23.58", "47.65", "0.04042", "0.472"],
+              ["valley: lowest fitness on phenotype 16, highest on 0 and 32", "19.43", "48.16", "0.04957", "0.389"],
             ]}
             striped
           />
           <Text size="small" tone="tertiary">
-            η / (4N/θ) = η / 50. It follows η. D* is smallest when the highest fitness is on phenotype 16. η is smallest when the highest fitness is near phenotype 10 or 22.
+            η / (4N/θ) = η / 50. D* and the cost are both smallest when the highest fitness is on phenotype 16. The cost stays near 0.0404 bits while the highest fitness is out in either tail, then falls to 0.0205 bits at phenotype 16. η is smallest near phenotypes 10 and 22, where D* has already risen and the cost has not yet fallen as far.
           </Text>
         </Stack>
       </Stack>
