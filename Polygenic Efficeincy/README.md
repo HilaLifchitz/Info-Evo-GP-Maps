@@ -6,17 +6,17 @@ Same additive trait, more phenotype classes: how much equilibrium information do
 
 ## Canvases
 
-Click a title to open the canvas beside the chat.
+Click a title to open that canvas file in this folder.
 
-**[How the spread of fitness across phenotypes sets maintenance efficiency](/home/hlifchit/.cursor/projects/home-hlifchit-Projects-miso-Polygenic-Efficeincy/canvases/fitness-distribution-maintenance.canvas.tsx)**
+**[How the spread of fitness across phenotypes sets maintenance efficiency](fitness-distribution-maintenance.canvas.tsx)**
 
 The neutral weights $p_j$ and the fitness of each phenotype are chosen separately. Phenotype $j$ is the number of 1s. You can set the weights, the fitness values, and the population size, and read off $D^*$, the cost, and $\eta$. The defaults are $P = 33$, $N = 50$, $\theta = 4$.
 
-**[Maintenance efficiency across fitness distributions](/home/hlifchit/.cursor/projects/home-hlifchit-Projects-miso-Polygenic-Efficeincy/canvases/fitness-distribution-grid.canvas.tsx)**
+**[Maintenance efficiency across fitness distributions](fitness-distribution-grid.canvas.tsx)**
 
 The comparisons already computed with that solver. One part varies the spread of the fitness values. One part ties more and more phenotypes at fitness 1. One part keeps a binomial neutral distribution and one list of 33 fitness numbers, and moves which phenotype receives the highest fitness. Each result is reported as $\eta$, $D^*$, and $\eta/(4N/\theta)$.
 
-**[Phenotype distribution as the number of loci grows](/home/hlifchit/.cursor/projects/home-hlifchit-Projects-miso-Polygenic-Efficeincy/canvases/phenotype-distribution-vs-n.canvas.tsx)**
+**[Phenotype distribution as the number of loci grows](phenotype-distribution-vs-n.canvas.tsx)**
 
 The Hamming model. Neutral weights are binomial, fitness is stabilizing selection on the scaled number of 1s, and the plots follow both distributions as the number of loci grows.
 
