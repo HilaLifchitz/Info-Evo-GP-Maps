@@ -6,15 +6,15 @@ Same additive trait, more phenotype classes: how much equilibrium information do
 
 ## Canvases
 
-The titles open the canvas source in this folder. GitHub shows that source. The interactive canvas opens in Cursor.
+The first link below is the same kind of page as the public site: a view hosted on GitHub Pages. The other two titles still open the canvas source. Their interactive views run in Cursor.
+
+**[Maintenance efficiency across fitness distributions](https://hilalifchitz.github.io/Info-Evo-GP-Maps/fitness-distribution.html)**
+
+The comparisons already computed. One part varies the spread of the fitness values. One part ties more and more phenotypes at fitness 1. One part keeps a binomial neutral distribution and one list of 33 fitness numbers, and moves which phenotype receives the highest fitness. Each result is reported as $\eta$, $D^\ast$, and $\eta/(4N/\theta)$.
 
 **[How the spread of fitness across phenotypes sets maintenance efficiency](fitness-distribution-maintenance.canvas.tsx)**
 
-The neutral weights $p_j$ and the fitness of each phenotype are chosen separately. Phenotype $j$ is the number of 1s. You can set the weights, the fitness values, and the population size, and read off $D^\ast$, the cost, and $\eta$. The defaults are $P = 33$, $N = 50$, $\theta = 4$.
-
-**[Maintenance efficiency across fitness distributions](fitness-distribution-grid.canvas.tsx)**
-
-The comparisons already computed with that solver. One part varies the spread of the fitness values. One part ties more and more phenotypes at fitness 1. One part keeps a binomial neutral distribution and one list of 33 fitness numbers, and moves which phenotype receives the highest fitness. Each result is reported as $\eta$, $D^\ast$, and $\eta/(4N/\theta)$.
+The neutral weights $p_j$ and the fitness of each phenotype are chosen separately. Phenotype $j$ is the number of 1s. You can set the weights, the fitness values, and the population size, and read off $D^\ast$, the cost, and $\eta$. The defaults are $P = 33$, $N = 50$, $\theta = 4$. On GitHub this link opens the source. The interactive copy is the one that runs in Cursor.
 
 **[Phenotype distribution as the number of loci grows](phenotype-distribution-vs-n.canvas.tsx)**
 

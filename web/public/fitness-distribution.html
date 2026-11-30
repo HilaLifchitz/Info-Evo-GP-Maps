@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Maintenance efficiency across fitness distributions</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; background: #f7f6f3; color: #1c1b19; font: 16px/1.5 Georgia, "Iowan Old Style", serif; }
+    main { max-width: 920px; margin: 0 auto; padding: 40px 20px 80px; }
+    h1 { font-size: 32px; line-height: 1.2; font-weight: 500; margin: 0 0 12px; }
+    h2 { font-size: 22px; font-weight: 500; margin: 36px 0 8px; }
+    h3 { font-size: 17px; font-weight: 600; margin: 22px 0 8px; }
+    p { margin: 8px 0; }
+    .muted { color: #5c5852; }
+    .small { font-size: 14px; color: #6e6a64; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 20px 0; }
+    .stat { background: #fff; border: 1px solid #e4e0d8; padding: 12px 14px; }
+    .stat b { display: block; font-size: 26px; font-weight: 500; }
+    .stat span { color: #5c5852; font-size: 13px; }
+    .ok b { color: #1d6b3a; }
+    .warn b { color: #8a4b08; }
+    figure { margin: 12px 0; background: #fff; border: 1px solid #e4e0d8; padding: 8px 8px 4px; }
+    figcaption, .legend { font: 13px/1.4 system-ui, sans-serif; color: #3d3a36; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 4px 8px 8px; }
+    .legend i { display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; }
+    table { width: 100%; border-collapse: collapse; background: #fff; font: 14px/1.4 system-ui, sans-serif; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #ece8e1; }
+    th { color: #5c5852; font-weight: 600; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr:nth-child(even) td { background: #faf9f6; }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    svg { width: 100%; height: auto; display: block; }
+    .axis { font: 11px system-ui, sans-serif; fill: #6e6a64; }
+    @media (max-width: 720px) { .stats, .pair { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Maintenance efficiency across fitness distributions</h1>
+  <p class="muted">249 equilibria from the canvas solver. Unless a row says otherwise: P = 33 phenotypes, N = 50, θ = 4, uniform neutral weights, and log-fitness quantiles. The weak-selection ceiling is 4N/θ = 50. σ is the standard deviation of log ω.</p>
+  <div class="stats">
+    <div class="stat"><b>50</b><span>weak-selection ceiling 4N/θ</span></div>
+    <div class="stat ok"><b>52.5</b><span>Gaussian, σ = 0.05</span></div>
+    <div class="stat"><b>10.4</b><span>Gaussian, σ = 1</span></div>
+    <div class="stat warn"><b>7.7</b><span>Gaussian, σ = 4</span></div>
+  </div>
+
+  <h2>Efficiency falls as the fitness values spread out</h2>
+  <p class="muted">The horizontal axis is the spread of the fitness values, written as the standard deviation of log ω. It is not the phenotype. Moving right means the 33 fitness values differ by more. The dashed line is the weak-selection ceiling, 50.</p>
+  <figure id="spread"></figure>
+  <p class="small">Horizontal axis: σ, the standard deviation of log ω across the 33 phenotypes. At 0.05 the fitnesses are almost equal. At 1 they typically differ by a factor of a few. At 4 they differ by orders of magnitude. Vertical axis: maintenance efficiency η.</p>
+
+  <h2>At σ = 1, with uniform neutral weights</h2>
+  <table>
+    <thead><tr><th>fitness distribution</th><th class="num">η</th><th class="num">D* (bits)</th><th class="num">⟨C⟩* (bits)</th><th class="num">η / 50</th></tr></thead>
+    <tbody>
+      <tr><td>skewed −, long tail of low fitness</td><td class="num">14.03</td><td class="num">17.37</td><td class="num">0.0248</td><td class="num">0.28</td></tr>
+      <tr><td>bimodal, modes far apart (d = 0.95)</td><td class="num">12.56</td><td class="num">18.00</td><td class="num">0.0287</td><td class="num">0.25</td></tr>
+      <tr><td>uniform</td><td class="num">11.85</td><td class="num">18.30</td><td class="num">0.0309</td><td class="num">0.24</td></tr>
+      <tr><td>Gaussian</td><td class="num">10.44</td><td class="num">19.64</td><td class="num">0.0376</td><td class="num">0.21</td></tr>
+      <tr><td>heavy-tailed t₃</td><td class="num">10.13</td><td class="num">19.92</td><td class="num">0.0393</td><td class="num">0.20</td></tr>
+      <tr><td>skewed +, a few very fit phenotypes</td><td class="num">9.01</td><td class="num">20.27</td><td class="num">0.0450</td><td class="num">0.18</td></tr>
+      <tr><td>two-point, 5% of phenotypes at the top</td><td class="num">7.48</td><td class="num">18.98</td><td class="num">0.0508</td><td class="num">0.15</td></tr>
+      <tr><td>two-point, 85% of phenotypes at the top</td><td class="num">6.18</td><td class="num">2.14</td><td class="num">0.0069</td><td class="num">0.12</td></tr>
+    </tbody>
+  </table>
+  <p>η / 50 says how far a row sits from the regime in which the fitness distribution does not matter. When fitness differences are tiny, every distribution gives the same efficiency, 4N/θ. In this table that limit is 50. A ratio near 1 means the spread is still too small for the shape to show up. A ratio of 0.21 means the Gaussian keeps about a fifth of that value, and the rest is the effect of the shape. The ceiling is 50 on every row, so the column ranks the distributions in the same order as η. Its job is the scale: 10.44 is a fifth of the known limit.</p>
+  <p>The ratio measures something η itself does not once N or θ changes, because the limit moves and η moves with it. Same Gaussian list, σ = 1. At N = 5 and θ = 4 the ceiling is 5 and η is 5.05, ratio 1.01. At N = 50 and θ = 4, η is 10.44 against a ceiling of 50, ratio 0.21. At N = 150 and θ = 4, η is 13.43 against a ceiling of 150, ratio 0.09. Reading η alone, a larger population looks more efficient. The ratio says the larger population is further below its ceiling. At N = 5 and θ = 16 the ceiling is 1.25 and η is 1.79, ratio 1.44. The ceiling 4N/θ is the leading term, and a very weak spread can sit a bit above it.</p>
+
+  <h2>More phenotypes tied at fitness 1</h2>
+  <p class="muted">P = 33, N = 50, θ = 4, uniform weights. k phenotypes have fitness exactly 1. The other 33−k phenotypes share one lower fitness. The horizontal axis is k, the number of phenotypes in the fittest class.</p>
+  <figure id="tied"></figure>
+  <p class="small">Horizontal axis: number of phenotypes with fitness 1. Vertical axis: maintenance efficiency η. Each line holds the background fitness fixed.</p>
+
+  <h2>Where the neutral weight sits changes η, once p is not uniform</h2>
+  <h3>Neutral weight p<sub>j</sub> of each phenotype</h3>
+  <figure id="weights"></figure>
+  <p class="small">Horizontal axis: phenotype, the number of 1s among 32 loci. Vertical axis: neutral weight p<sub>j</sub>. The binomial peaks at phenotype 16 with weight 0.140. The uniform weight is 0.0303 on every phenotype.</p>
+
+  <h3>Control, then the same two fitness assignments on binomial weights</h3>
+  <p class="muted">Both panels draw the same three curves. The weight curve is the neutral distribution. The other two curves are two ways of handing out one list of 33 fitness numbers. Each curve is divided by its own maximum. Horizontal axis: phenotype, the number of 1s. Vertical axis: fraction of that curve’s maximum.</p>
+  <div class="pair">
+    <div><h3>Control: uniform weights</h3><figure id="control"></figure></div>
+    <div><h3>Binomial weights</h3><figure id="binomial"></figure></div>
+  </div>
+  <p class="small">On the control the neutral weight is the same on every phenotype, so it is a horizontal line after scaling. Both fitness assignments then give the same η. On the binomial panel the weight is the bell around phenotype 16. The fitness curve that also peaks at 16 is one assignment. The fitness curve that keeps rising out to phenotype 32 is the other assignment.</p>
+  <table>
+    <thead><tr><th>case</th><th class="num">η</th><th class="num">D* (bits)</th><th class="num">η / (4N/θ)</th></tr></thead>
+    <tbody>
+      <tr><td>uniform weights, either order of the 33 fitness numbers</td><td class="num">10.44</td><td class="num">19.64</td><td class="num">0.209</td></tr>
+      <tr><td>binomial weights, highest fitness on phenotype 16</td><td class="num">13.34</td><td class="num">13.70</td><td class="num">0.267</td></tr>
+      <tr><td>binomial weights, highest fitness on phenotype 32</td><td class="num">23.58</td><td class="num">47.65</td><td class="num">0.472</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Same binomial weights, same 33 fitness numbers, highest fitness moved one phenotype at a time</h3>
+  <p class="muted">The 33 fitness numbers are the quantiles of a Gaussian on log ω, mean 0, standard deviation 1. Phenotype j would receive quantile (j + ½)/33 if they were left in that order. Each point below keeps every one of those numbers and moves the largest one onto the phenotype on the horizontal axis. The next largest goes to the nearest phenotype, then the next nearest.</p>
+  <figure id="eta-peak"></figure>
+  <p class="small">Horizontal axis: phenotype that receives the highest fitness, ω = 8.72. Vertical axis: maintenance efficiency η. The axis starts at 10.</p>
+  <figure id="d-peak"></figure>
+  <p class="small">Horizontal axis: phenotype that receives the highest fitness. Vertical axis: D* in bits.</p>
+  <table>
+    <thead><tr><th>phenotype with the highest fitness</th><th class="num">η</th><th class="num">D* (bits)</th><th class="num">η / (4N/θ)</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td class="num">23.58</td><td class="num">47.65</td><td class="num">0.472</td></tr>
+      <tr><td>8</td><td class="num">12.37</td><td class="num">24.13</td><td class="num">0.247</td></tr>
+      <tr><td>10, lowest η on this side</td><td class="num">11.84</td><td class="num">20.90</td><td class="num">0.237</td></tr>
+      <tr><td>16, where the binomial weight is largest</td><td class="num">13.34</td><td class="num">13.70</td><td class="num">0.267</td></tr>
+      <tr><td>22, lowest η on this side</td><td class="num">12.18</td><td class="num">20.73</td><td class="num">0.244</td></tr>
+      <tr><td>32</td><td class="num">23.58</td><td class="num">47.65</td><td class="num">0.472</td></tr>
+      <tr><td>valley: lowest fitness on phenotype 16, highest on 0 and 32</td><td class="num">19.43</td><td class="num">48.16</td><td class="num">0.389</td></tr>
+    </tbody>
+  </table>
+  <p class="small">η / (4N/θ) = η / 50. It follows η. D* is smallest when the highest fitness is on phenotype 16. η is smallest when the highest fitness is near phenotype 10 or 22.</p>
+
+  <h2>What stays the same</h2>
+  <p>Raising N raises η, and raising θ lowers it, for every distribution tried. The fraction η / (4N/θ) moves the other way: larger N, or smaller θ, puts the population deeper into strong selection, further below the ceiling. Changing P from 9 to 129 barely moves η for the Gaussian and the two-point distribution. The heavy-tailed distribution does move, from 11.6 down to 9.2, because a larger P reaches further into the tail.</p>
+</main>
+<script>
+const COLORS = ["#1f4e79", "#b45309", "#1d6b3a", "#7c3aed", "#9f1239", "#0f766e", "#44403c"];
+const PHEN = ["0","","","","","","","","8","","","","","","","","16","","","","","","","","24","","","","","","","","32"];
+const PEAK_AT = ["0","","","","4","","","","8","","","","12","","","","16","","","","20","","","","24","","","","28","","","","32"];
+const P_BINOMIAL = [2.32831e-10,7.45058e-09,1.15484e-07,1.15484e-06,8.37259e-06,4.68865e-05,0.000211,0.000784,0.002449,0.006531,0.01502,0.030041,0.052571,0.080879,0.109765,0.131718,0.13995,0.131718,0.109765,0.080879,0.052571,0.030041,0.01502,0.006531,0.002449,0.000784,0.000211,4.68865e-05,8.37259e-06,1.15484e-06,1.15484e-07,7.45058e-09,2.32831e-10];
+const P_UNIFORM = Array.from({length:33}, () => 1/33);
+const P_BINOMIAL_SCALED = [1.664e-9,5.324e-8,8.252e-7,8.252e-6,5.983e-5,0.0003,0.0015,0.0056,0.0175,0.0467,0.1073,0.2147,0.3756,0.5779,0.7843,0.9412,1,0.9412,0.7843,0.5779,0.3756,0.2147,0.1073,0.0467,0.0175,0.0056,0.0015,0.0003,5.983e-5,8.252e-6,8.252e-7,5.324e-8,1.664e-9];
+const OMEGA_QUANTILE_SCALED = [0.0131,0.0211,0.0273,0.0329,0.0383,0.0436,0.0489,0.0543,0.0598,0.0655,0.0714,0.0777,0.0842,0.0911,0.0984,0.1062,0.1146,0.1237,0.1335,0.1442,0.1561,0.1692,0.1839,0.2006,0.2197,0.2421,0.2688,0.3016,0.3432,0.3992,0.481,0.6216,1];
+const OMEGA_PEAK_SCALED = [0.0211,0.0329,0.0436,0.0543,0.0655,0.0777,0.0911,0.1062,0.1237,0.1442,0.1692,0.2006,0.2421,0.3016,0.3992,0.6216,1,0.481,0.3432,0.2688,0.2197,0.1839,0.1561,0.1335,0.1146,0.0984,0.0842,0.0714,0.0598,0.0489,0.0383,0.0273,0.0131];
+const ETA_BY_PEAK = [23.58,21.1,19.15,17.5,16.09,14.87,13.82,12.98,12.37,12.0,11.84,11.85,12.0,12.28,12.67,13.07,13.34,13.35,13.11,12.77,12.46,12.25,12.18,12.27,12.55,13.08,13.86,14.88,16.09,17.5,19.15,21.1,23.58];
+const D_BY_PEAK = [47.65,42.65,38.7,35.37,32.52,30.03,27.84,25.9,24.13,22.49,20.9,19.32,17.75,16.25,14.96,14.06,13.7,13.95,14.76,16.01,17.51,19.11,20.73,22.37,24.06,25.86,27.83,30.02,32.52,35.37,38.7,42.65,47.65];
+
+function chart(el, categories, series, yMin, yMax, height, reference) {
+  const W = 860, H = height, L = 46, R = 12, T = 12, B = 28;
+  const iw = W - L - R, ih = H - T - B;
+  const n = categories.length;
+  const x = i => L + (n === 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const y = v => T + (yMax - v) / (yMax - yMin) * ih;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const add = (name, attrs) => { const e = document.createElementNS(ns, name); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e; };
+  add("line", {x1:L, y1:T, x2:L, y2:T+ih, stroke:"#d9d4cb"});
+  add("line", {x1:L, y1:T+ih, x2:L+iw, y2:T+ih, stroke:"#d9d4cb"});
+  for (const tick of [yMin, (yMin + yMax) / 2, yMax]) {
+    add("line", {x1:L, y1:y(tick), x2:L+iw, y2:y(tick), stroke:"#f0ece6"});
+    const label = add("text", {x:L-6, y:y(tick)+4, "text-anchor":"end", class:"axis"});
+    label.textContent = Number.isInteger(tick) ? String(tick) : tick.toFixed(2);
+  }
+  categories.forEach((c, i) => { if (!c) return; const t = add("text", {x:x(i), y:H-8, "text-anchor":"middle", class:"axis"}); t.textContent = c; });
+  if (reference != null && reference >= yMin && reference <= yMax) {
+    add("line", {x1:L, y1:y(reference), x2:L+iw, y2:y(reference), stroke:"#8a847c", "stroke-dasharray":"4 4"});
+    const t = add("text", {x:L+iw, y:y(reference)-4, "text-anchor":"end", class:"axis"});
+    t.textContent = "4N/θ = 50";
+  }
+  series.forEach((s, k) => {
+    const d = s.data.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+    add("path", {d, fill:"none", stroke:COLORS[k % COLORS.length], "stroke-width":"2"});
+  });
+  el.appendChild(svg);
+  const legend = document.createElement("div");
+  legend.className = "legend";
+  series.forEach((s, k) => {
+    const item = document.createElement("span");
+    item.innerHTML = `<i style="background:${COLORS[k % COLORS.length]}"></i>${s.name}`;
+    legend.appendChild(item);
+  });
+  el.appendChild(legend);
+}
+
+const SIGMA = ["0.05","0.15","0.3","0.6","1","2","4"];
+chart(document.getElementById("spread"), SIGMA, [
+  {name:"Gaussian", data:[52.5,33.12,20.93,13.57,10.44,8.36,7.7]},
+  {name:"uniform", data:[45.34,32.47,22.86,15.41,11.85,9.28,8.26]},
+  {name:"skewed +, long high tail", data:[54.93,27.45,17.16,11.3,9.01,7.79,7.55]},
+  {name:"skewed −, long low tail", data:[41.81,34.83,26.75,18.42,14.03,10.46,8.73]},
+  {name:"heavy-tailed t₃", data:[59.24,33.16,20.66,13.26,10.13,8.1,7.58]},
+  {name:"two-point, 5% at the top", data:[41.09,19.56,12.44,8.66,7.48,7.14,7.14]},
+  {name:"two-point, 85% at the top", data:[29.63,17.34,11.61,7.82,6.18,5.27,5.17]},
+], 0, 65, 320, 50);
+
+chart(document.getElementById("tied"), ["1","2","4","8","12","16","24","32"], [
+  {name:"others at 0.5", data:[20.77,19.47,18.05,16.46,15.43,14.64,13.47,12.6]},
+  {name:"others at 0.1", data:[9.89,9.37,8.8,8.15,7.72,7.4,6.9,6.52]},
+  {name:"others at 0.01", data:[7.87,7.47,7.03,6.53,6.2,5.94,5.56,5.26]},
+  {name:"others at 0.0001", data:[7.53,7.14,6.72,6.25,5.93,5.69,5.32,5.04]},
+], 0, 24, 280, null);
+
+chart(document.getElementById("weights"), PHEN, [
+  {name:"binomial, C(32, j) / 2^32", data:P_BINOMIAL},
+  {name:"uniform, 1/33", data:P_UNIFORM},
+], 0, 0.16, 260, null);
+
+const flat = P_UNIFORM.map(() => 1);
+chart(document.getElementById("control"), PHEN, [
+  {name:"neutral weight", data:flat},
+  {name:"fitness, highest at 16 ones", data:OMEGA_PEAK_SCALED},
+  {name:"fitness, rising toward 32 ones", data:OMEGA_QUANTILE_SCALED},
+], 0, 1, 260, null);
+chart(document.getElementById("binomial"), PHEN, [
+  {name:"neutral weight", data:P_BINOMIAL_SCALED},
+  {name:"fitness, highest at 16 ones", data:OMEGA_PEAK_SCALED},
+  {name:"fitness, rising toward 32 ones", data:OMEGA_QUANTILE_SCALED},
+], 0, 1, 260, null);
+
+chart(document.getElementById("eta-peak"), PEAK_AT, [{name:"η", data:ETA_BY_PEAK}], 10, 26, 260, null);
+chart(document.getElementById("d-peak"), PEAK_AT, [{name:"D* (bits)", data:D_BY_PEAK}], 0, 55, 260, null);
+</script>
+</body>
+</html>
