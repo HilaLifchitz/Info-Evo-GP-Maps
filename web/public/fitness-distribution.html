@@ -38,16 +38,16 @@
 <body>
 <main>
   <h1>Maintenance efficiency across fitness distributions</h1>
-  <p class="muted">249 equilibria from the canvas solver. Unless a row says otherwise: P = 33 phenotypes, N = 50, θ = 4, uniform neutral weights, and log-fitness quantiles. The weak-selection ceiling is 4N/θ = 50. σ is the standard deviation of log ω.</p>
+  <p class="muted">249 equilibria from the canvas solver. Unless a row says otherwise: P = 33 phenotypes, N = 50, θ = 4, uniform neutral weights, and log-fitness quantiles. The weak-selection limit is 4N/θ = 50. σ is the standard deviation of log ω.</p>
   <div class="stats">
-    <div class="stat"><b>50</b><span>weak-selection ceiling 4N/θ</span></div>
+    <div class="stat"><b>50</b><span>weak-selection limit 4N/θ</span></div>
     <div class="stat ok"><b>52.5</b><span>Gaussian, σ = 0.05</span></div>
     <div class="stat"><b>10.4</b><span>Gaussian, σ = 1</span></div>
     <div class="stat warn"><b>7.7</b><span>Gaussian, σ = 4</span></div>
   </div>
 
   <h2>Efficiency falls as the fitness values spread out</h2>
-  <p class="muted">The horizontal axis is the spread of the fitness values, written as the standard deviation of log ω. It is not the phenotype. Moving right means the 33 fitness values differ by more. The dashed line is the weak-selection ceiling, 50.</p>
+  <p class="muted">The horizontal axis is the spread of the fitness values, written as the standard deviation of log ω. It is not the phenotype. Moving right means the 33 fitness values differ by more. The dashed line is the weak-selection limit, 50.</p>
   <figure id="spread"></figure>
   <p class="small">Horizontal axis: σ, the standard deviation of log ω across the 33 phenotypes. At 0.05 the fitnesses are almost equal. At 1 they typically differ by a factor of a few. At 4 they differ by orders of magnitude. Vertical axis: maintenance efficiency η.</p>
 
@@ -65,8 +65,8 @@
       <tr><td>two-point, 85% of phenotypes at the top</td><td class="num">6.18</td><td class="num">2.14</td><td class="num">0.0069</td><td class="num">0.12</td></tr>
     </tbody>
   </table>
-  <p>η / 50 says how far a row sits from the regime in which the fitness distribution does not matter. When fitness differences are tiny, every distribution gives the same efficiency, 4N/θ. In this table that limit is 50. A ratio near 1 means the spread is still too small for the shape to show up. A ratio of 0.21 means the Gaussian keeps about a fifth of that value, and the rest is the effect of the shape. The ceiling is 50 on every row, so the column ranks the distributions in the same order as η. Its job is the scale: 10.44 is a fifth of the known limit.</p>
-  <p>The ratio measures something η itself does not once N or θ changes, because the limit moves and η moves with it. Same Gaussian list, σ = 1. At N = 5 and θ = 4 the ceiling is 5 and η is 5.05, ratio 1.01. At N = 50 and θ = 4, η is 10.44 against a ceiling of 50, ratio 0.21. At N = 150 and θ = 4, η is 13.43 against a ceiling of 150, ratio 0.09. Reading η alone, a larger population looks more efficient. The ratio says the larger population is further below its ceiling. At N = 5 and θ = 16 the ceiling is 1.25 and η is 1.79, ratio 1.44. The ceiling 4N/θ is the leading term, and a very weak spread can sit a bit above it.</p>
+  <p>η / 50 says how far a row sits from the regime in which the fitness distribution does not matter. When fitness differences are tiny, every distribution gives the same efficiency, 4N/θ. In this table that limit is 50. A ratio near 1 means the spread is still too small for the shape to show up. A ratio of 0.21 means the Gaussian keeps about a fifth of that value, and the rest is the effect of the shape. The limit is 50 on every row, so the column ranks the distributions in the same order as η. Its job is the scale: 10.44 is a fifth of the known limit.</p>
+  <p>The ratio measures something η itself does not once N or θ changes, because the limit moves and η moves with it. Same Gaussian list, σ = 1. At N = 5 and θ = 4 the limit is 5 and η is 5.05, ratio 1.01. At N = 50 and θ = 4, η is 10.44 against a limit of 50, ratio 0.21. At N = 150 and θ = 4, η is 13.43 against a limit of 150, ratio 0.09. Reading η alone, a larger population looks more efficient. The ratio says the larger population is further below its limit. At N = 5 and θ = 16 the limit is 1.25 and η is 1.79, ratio 1.44. The limit 4N/θ is the leading term, and a very weak spread can sit a bit above it.</p>
 
   <h2>More phenotypes tied at fitness 1</h2>
   <p class="muted">P = 33, N = 50, θ = 4, uniform weights. k phenotypes have fitness exactly 1. The other 33−k phenotypes share one lower fitness. The horizontal axis is k, the number of phenotypes in the fittest class.</p>
@@ -117,7 +117,7 @@
   <p class="small">η / (4N/θ) = η / 50. D* and the cost are both smallest when the highest fitness is on phenotype 16. The cost stays near 0.0404 bits while the highest fitness is out in either tail, then falls to 0.0205 bits at phenotype 16. η is smallest near phenotypes 10 and 22, where D* has already risen and the cost has not yet fallen as far.</p>
 
   <h2>What stays the same</h2>
-  <p>Raising N raises η, and raising θ lowers it, for every distribution tried. The fraction η / (4N/θ) moves the other way: larger N, or smaller θ, puts the population deeper into strong selection, further below the ceiling. Changing P from 9 to 129 barely moves η for the Gaussian and the two-point distribution. The heavy-tailed distribution does move, from 11.6 down to 9.2, because a larger P reaches further into the tail.</p>
+  <p>Raising N raises η, and raising θ lowers it, for every distribution tried. The fraction η / (4N/θ) moves the other way: larger N, or smaller θ, puts the population deeper into strong selection, further below the limit. Changing P from 9 to 129 barely moves η for the Gaussian and the two-point distribution. The heavy-tailed distribution does move, from 11.6 down to 9.2, because a larger P reaches further into the tail.</p>
 </main>
 <script>
 const COLORS = ["#1f4e79", "#b45309", "#1d6b3a", "#7c3aed", "#9f1239", "#0f766e", "#44403c"];

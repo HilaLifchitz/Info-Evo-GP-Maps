@@ -28,12 +28,12 @@ export default function FitnessDistributionGrid() {
       <Stack gap={8}>
         <H1>Maintenance efficiency across fitness distributions</H1>
         <Text tone="secondary">
-          249 equilibria from the canvas solver. Unless a row says otherwise: P = 33 phenotypes, N = 50, θ = 4, uniform neutral weights, and log-fitness quantiles. The weak-selection ceiling is 4N/θ = 50. σ is the standard deviation of log ω.
+          249 equilibria from the canvas solver. Unless a row says otherwise: P = 33 phenotypes, N = 50, θ = 4, uniform neutral weights, and log-fitness quantiles. The weak-selection limit is 4N/θ = 50. σ is the standard deviation of log ω.
         </Text>
       </Stack>
 
       <Grid columns={4} gap={16}>
-        <Stat value="50" label="weak-selection ceiling 4N/θ" />
+        <Stat value="50" label="weak-selection limit 4N/θ" />
         <Stat value="52.5" label="Gaussian, σ = 0.05" tone="success" />
         <Stat value="10.4" label="Gaussian, σ = 1" />
         <Stat value="7.7" label="Gaussian, σ = 4" tone="warning" />
@@ -42,7 +42,7 @@ export default function FitnessDistributionGrid() {
       <Stack gap={8}>
         <H2>Efficiency falls as the fitness values spread out</H2>
         <Text tone="secondary" size="small">
-          The horizontal axis is the spread of the fitness values, written as the standard deviation of log ω. It is not the phenotype. Moving right means the 33 fitness values differ by more. The dashed line is the weak-selection ceiling, 50.
+          The horizontal axis is the spread of the fitness values, written as the standard deviation of log ω. It is not the phenotype. Moving right means the 33 fitness values differ by more. The dashed line is the weak-selection limit, 50.
         </Text>
         <LineChart
           categories={SIGMA}
@@ -84,10 +84,10 @@ export default function FitnessDistributionGrid() {
           striped
         />
         <Text>
-          η / 50 says how far a row sits from the regime in which the fitness distribution does not matter. When fitness differences are tiny, every distribution gives the same efficiency, 4N/θ. In this table that limit is 50. A ratio near 1 means the spread is still too small for the shape to show up. A ratio of 0.21 means the Gaussian keeps about a fifth of that value, and the rest is the effect of the shape. The ceiling is 50 on every row, so the column ranks the distributions in the same order as η. Its job is the scale: 10.44 is a fifth of the known limit.
+          η / 50 says how far a row sits from the regime in which the fitness distribution does not matter. When fitness differences are tiny, every distribution gives the same efficiency, 4N/θ. In this table that limit is 50. A ratio near 1 means the spread is still too small for the shape to show up. A ratio of 0.21 means the Gaussian keeps about a fifth of that value, and the rest is the effect of the shape. The limit is 50 on every row, so the column ranks the distributions in the same order as η. Its job is the scale: 10.44 is a fifth of the known limit.
         </Text>
         <Text>
-          The ratio measures something η itself does not once N or θ changes, because the limit moves and η moves with it. Same Gaussian list, σ = 1. At N = 5 and θ = 4 the ceiling is 5 and η is 5.05, ratio 1.01. At N = 50 and θ = 4, η is 10.44 against a ceiling of 50, ratio 0.21. At N = 150 and θ = 4, η is 13.43 against a ceiling of 150, ratio 0.09. Reading η alone, a larger population looks more efficient. The ratio says the larger population is further below its ceiling. At N = 5 and θ = 16 the ceiling is 1.25 and η is 1.79, ratio 1.44. The ceiling 4N/θ is the leading term, and a very weak spread can sit a bit above it.
+          The ratio measures something η itself does not once N or θ changes, because the limit moves and η moves with it. Same Gaussian list, σ = 1. At N = 5 and θ = 4 the limit is 5 and η is 5.05, ratio 1.01. At N = 50 and θ = 4, η is 10.44 against a limit of 50, ratio 0.21. At N = 150 and θ = 4, η is 13.43 against a limit of 150, ratio 0.09. Reading η alone, a larger population looks more efficient. The ratio says the larger population is further below its limit. At N = 5 and θ = 16 the limit is 1.25 and η is 1.79, ratio 1.44. The limit 4N/θ is the leading term, and a very weak spread can sit a bit above it.
         </Text>
       </Stack>
 
@@ -247,7 +247,7 @@ export default function FitnessDistributionGrid() {
       <Stack gap={8}>
         <H2>What stays the same</H2>
         <Text>
-          Raising N raises η, and raising θ lowers it, for every distribution tried. The fraction η / (4N/θ) moves the other way: larger N, or smaller θ, puts the population deeper into strong selection, further below the ceiling. Changing P from 9 to 129 barely moves η for the Gaussian and the two-point distribution. The heavy-tailed distribution does move, from 11.6 down to 9.2, because a larger P reaches further into the tail.
+          Raising N raises η, and raising θ lowers it, for every distribution tried. The fraction η / (4N/θ) moves the other way: larger N, or smaller θ, puts the population deeper into strong selection, further below the limit. Changing P from 9 to 129 barely moves η for the Gaussian and the two-point distribution. The heavy-tailed distribution does move, from 11.6 down to 9.2, because a larger P reaches further into the tail.
         </Text>
       </Stack>
     </Stack>

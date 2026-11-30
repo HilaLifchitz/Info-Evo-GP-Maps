@@ -96,7 +96,7 @@ function solve(p, logw, N, theta) {
   const lmax=Math.max(...logw);
   const w=logw.map(l=>Math.exp(l-lmax));
   const alpha=pn.map(x=>theta*x);
-  if (Math.min(...w)===1) return {eta:null,D:0,C:0,ceiling:4*N/theta};
+  if (Math.min(...w)===1) return {eta:null,D:0,C:0,limit:4*N/theta};
   const top=m+8, kappa=new Float64Array(top+1);
   for (let j=0;j<P;j++){ if(alpha[j]<1e-300) continue; let ww=1; for(let r=1;r<=top;r++){ ww*=w[j]; if(ww<1e-300) break; kappa[r]+=alpha[j]*ww; } }
   const u=new Float64Array(top+1); u[0]=1;
@@ -110,7 +110,7 @@ function solve(p, logw, N, theta) {
   eA /= m*u[m];
   const D=(m*eHat - logZ(m))/Math.LN2;
   const C=(eA-eHat)/Math.LN2;
-  return {eta: C>0 ? D/(N*C) : null, D, C, ceiling: 4*N/theta, w: logw.map(l=>Math.exp(l)), p: pn};
+  return {eta: C>0 ? D/(N*C) : null, D, C, limit: 4*N/theta, w: logw.map(l=>Math.exp(l)), p: pn};
 }
 function draw() {
   const P=Number(document.getElementById("P").value);
@@ -138,14 +138,14 @@ function draw() {
   let lw = fit==="tied" ? tied(P, k, spread) : quantiles(P, spread);
   if (arr==="peak") lw = peakAt(lw, (P-1)/2);
   const r = solve(p, lw, N, theta);
-  const ratio = r.eta==null ? "—" : (r.eta/r.ceiling).toFixed(3);
+  const ratio = r.eta==null ? "—" : (r.eta/r.limit).toFixed(3);
   document.getElementById("stats").innerHTML = [
     [r.eta==null?"—":r.eta.toFixed(2), "η"],
     [r.D.toFixed(2)+" bits", "D*"],
     [r.C.toFixed(5)+" bits", "cost"],
     [ratio, "η / (4N/θ)"],
   ].map(([v,l])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
-  document.getElementById("note").textContent = `Ceiling 4N/θ = ${r.ceiling.toFixed(2)}. ${pkind==="uniform"?"Uniform weights: reordering the fitness list does not change η.":"Binomial weights: the order of the fitness list changes η."}`;
+  document.getElementById("note").textContent = `Limit 4N/θ = ${r.limit.toFixed(2)}. ${pkind==="uniform"?"Uniform weights: reordering the fitness list does not change η.":"Binomial weights: the order of the fitness list changes η."}`;
   const ns="http://www.w3.org/2000/svg", W=860,H=280,L=36,R=12,T=12,B=28,iw=W-L-R,ih=H-T-B;
   const svg=document.getElementById("plot"); svg.innerHTML="";
   const add=(name,attrs)=>{const e=document.createElementNS(ns,name); for(const k in attrs)e.setAttribute(k,attrs[k]); svg.appendChild(e); return e;};

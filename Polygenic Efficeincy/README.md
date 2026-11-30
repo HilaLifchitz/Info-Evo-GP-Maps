@@ -228,7 +228,7 @@ Small $\theta$ enlarges the fractional correction. Large $\theta$ sends the base
 
 The sections above tie fitness to the Hamming phenotype. The next question separates the two. Phenotype $j$ is still the number of 1s, $j=0,\ldots,P-1$. The neutral weights $p_j$ and the fitnesses $\omega_j$ are chosen independently. The equilibrium is the same Dirichlet-moment calculation: weight $W^{2N}$, $D^{\ast}=(2N\,\mathbb E_{\psi^{\ast}}[\ln W]-\ln Z)/\ln 2$, and haploid $\eta=D^{\ast}/(N\langle C\rangle_{\ast})$. Constant fitness gives $D^{\ast}=\langle C\rangle_{\ast}=0$.
 
-The interactive canvas linked above is where those choices are made. Defaults are $P=33$, $N=50$, $\theta=4$, so the weak-selection ceiling is $4N/\theta=50$. Neutral weights can be uniform, binomial, a discretized Gaussian, bimodal, skewed, or a typed list. Fitness values can be a phenotype map, a distribution of values lined up by phenotype, or a typed list. Exact zeros in $p_j$ are refused or dropped. They are never clipped to a tiny weight.
+The interactive canvas linked above is where those choices are made. Defaults are $P=33$, $N=50$, $\theta=4$, so the weak-selection limit is $4N/\theta=50$. Neutral weights can be uniform, binomial, a discretized Gaussian, bimodal, skewed, or a typed list. Fitness values can be a phenotype map, a distribution of values lined up by phenotype, or a typed list. Exact zeros in $p_j$ are refused or dropped. They are never clipped to a tiny weight.
 
 The results canvas records the grid. Unless a row says otherwise the neutral weights are uniform and the fitness numbers are quantiles of a distribution of $\log\omega$. $\sigma$ is the standard deviation of $\log\omega$.
 
@@ -248,7 +248,7 @@ Moving the highest fitness from phenotype 0 to phenotype 32, with the remaining 
 
 The third canvas is the Hamming picture against the number of loci: binomial neutral weights, stabilizing selection, and the selected phenotype distribution as $n$ grows.
 
-`fitness_distribution_validate.py` checks the canvas solver against the project moments, a Frullani integral, scale invariance, aggregation of equal fitnesses, and the weak-selection ceiling. `fitness_distribution_grid.py` writes the 249-row grid to `fitness_distribution_grid.json`, which is gitignored with the other json tables.
+`fitness_distribution_validate.py` checks the canvas solver against the project moments, a Frullani integral, scale invariance, aggregation of equal fitnesses, and the weak-selection limit. `fitness_distribution_grid.py` writes the 249-row grid to `fitness_distribution_grid.json`, which is gitignored with the other json tables.
 
 ---
 
