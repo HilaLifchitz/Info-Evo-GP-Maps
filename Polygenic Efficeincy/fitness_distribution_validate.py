@@ -62,6 +62,10 @@ const out = cases.map((c: any) => {
       case "map": return buildFitnessFromMap(c.kind, hammingZ(c.P), c.prm);
       case "arrange": return { values: arrange(c.values, c.mode, c.seed) };
       case "normalize": return normalizeLogFitness(c.values, c.p, c.opts);
+      case "skewfit": return buildSkewLogFitness(c.P, c.family, c.g1, c.sigma, c.weights ?? null, !!c.weighted);
+      case "skewq": return { values: c.qs.map((q: number) => standardSkewQuantile(c.family, q, c.g1)) };
+      case "gammap": return { values: c.xs.map((x: number) => gammaP(c.a, x)) };
+      case "owent": return { values: c.pairs.map((hv: number[]) => owenT(hv[0], hv[1])) };
       default: return { error: "unknown op " + c.op };
     }
   } catch (e) {
@@ -520,6 +524,100 @@ def test_builders():
     record("p presets report exact zeros instead of clipping", True, "; ".join(zeros))
 
 
+def test_skewness():
+    from scipy import stats, special
+
+    # 1) gammaP and Owen's T match scipy.
+    xs = [0.1, 0.5, 1, 2, 3.5, 6, 10, 20]
+    gp = run_js([{"op": "gammap", "a": 2.7, "xs": xs}])[0]["values"]
+    record("regularized lower incomplete gamma P(a,x) matches scipy",
+           max(abs(o - stats.gamma.cdf(x, 2.7)) for o, x in zip(gp, xs)) < 1e-12, "a = 2.7, 8 points")
+    pairs = [[0.3, 0.5], [1.0, 2.0], [-0.5, 3.0], [2.0, 8.0], [0.0, 4.0]]
+    ot = run_js([{"op": "owent", "pairs": pairs}])[0]["values"]
+    record("Owen's T matches scipy.special.owens_t",
+           max(abs(o - special.owens_t(h, a)) for o, (h, a) in zip(ot, pairs)) < 1e-9, "5 (h,a) pairs")
+
+    # 2) standardized skew families match scipy quantiles.
+    P = 33
+    q = ((np.arange(P) + 0.5) / P).tolist()
+
+    def py_gamma(g1):
+        qq = np.array(q)
+        if abs(g1) < 1e-9:
+            return stats.norm.ppf(qq)
+        a = 4 / g1**2
+        pos = (stats.gamma.ppf(qq, a) - a) / np.sqrt(a)
+        return pos if g1 > 0 else -((stats.gamma.ppf(1 - qq, a) - a) / np.sqrt(a))
+
+    def py_sn(g1):
+        qq = np.array(q)
+        if abs(g1) < 1e-9:
+            return stats.norm.ppf(qq)
+        S = abs(g1); k = 2 * S / (4 - np.pi); r = k ** (2 / 3); u2 = r / (1 + r); b = np.sqrt(2 / np.pi)
+        delta = min(np.sqrt(u2) / b, 0.999999); alpha = delta / np.sqrt(1 - delta**2)
+        if g1 < 0:
+            alpha = -alpha
+        y = stats.skewnorm.ppf(qq, alpha); d = alpha / np.sqrt(1 + alpha**2); mu = b * d; sd = np.sqrt(1 - b * b * d * d)
+        return (y - mu) / sd
+
+    worst = 0.0
+    for g1 in (-2, -1, -0.3, 0.3, 1, 2):
+        js = run_js([{"op": "skewq", "family": "gamma", "g1": g1, "qs": q}])[0]["values"]
+        worst = max(worst, float(np.max(np.abs(np.array(js) - py_gamma(g1)))))
+    record("standardized Gamma quantiles match scipy", worst < 1e-10, f"max err {worst:.1e}")
+    worst = 0.0
+    for g1 in (-0.9, -0.5, 0.5, 0.9):
+        js = run_js([{"op": "skewq", "family": "skewnormal", "g1": g1, "qs": q}])[0]["values"]
+        worst = max(worst, float(np.max(np.abs(np.array(js) - py_sn(g1)))))
+    record("standardized skew-normal quantiles match scipy", worst < 1e-8, f"max err {worst:.1e}")
+
+    # 3) exact moment matching after discretization, weighted and unweighted.
+    pbin = run_js([{"op": "buildP", "kind": "binomial", "P": P,
+                    "prm": {"center": 0.5, "width": 0.1, "sep": 0.5, "skew": 1}}])[0]["values"]
+
+    def moms(s, w):
+        s = np.asarray(s, float); w = np.asarray(w, float); w = w / w.sum()
+        m = w @ s; d = s - m; v = w @ d**2
+        return m, v, (w @ d**3) / v**1.5, (w @ d**4) / v**2 - 3
+
+    checks = []
+    for weighted, w in ((False, [1.0 / P] * P), (True, pbin)):
+        b = run_js([{"op": "skewfit", "P": P, "family": "gamma", "g1": 1.2, "sigma": 1.37,
+                     "weights": w, "weighted": weighted}])[0]
+        m, v, _, _ = moms(b["values"], w)
+        checks.append(abs(m) < 1e-12 and abs(v - 1.37**2) < 1e-10)
+    record("buildSkewLogFitness preserves the prescribed mean 0 and variance σ_s² after discretization",
+           all(checks), "weighted and unweighted, σ_s = 1.37")
+
+    # 4) mirror identities under uniform weights: reflection flips skew, keeps variance and kurtosis.
+    u = [1.0 / P] * P
+    ok_mir = True
+    detail = []
+    for g1 in (0.8, 1.3, 1.8):
+        b = run_js([{"op": "skewfit", "P": P, "family": "gamma", "g1": g1, "sigma": 1.0,
+                     "weights": u, "weighted": False}])[0]["values"]
+        bm = [-x for x in b]
+        _, vp, sp, kp = moms(b, u)
+        _, vm, sm, km = moms(bm, u)
+        ok_mir &= abs(vp - vm) < 1e-13 and abs(kp - km) < 1e-13 and abs(sp + sm) < 1e-13
+        detail.append(f"|skew|={abs(sp):.3f}: Δvar {abs(vp-vm):.0e}, Δexk {abs(kp-km):.0e}, skew sum {sp+sm:+.0e}")
+    record("mirror vectors share variance and excess kurtosis and have opposite skewness", ok_mir, "; ".join(detail))
+
+    # 5) equilibrium observables are invariant under fitness rescaling and joint p/ω permutation.
+    b = run_js([{"op": "skewfit", "P": P, "family": "gamma", "g1": 1.2, "sigma": 1.0,
+                 "weights": pbin, "weighted": True}])[0]["values"]
+    perm = np.random.default_rng(1).permutation(P)
+    base, scaled, permd = run_js([
+        {"op": "solve", "p": pbin, "logOmega": b, "N": 50, "theta": 4},
+        {"op": "solve", "p": pbin, "logOmega": [x + 3.1 for x in b], "N": 50, "theta": 4},
+        {"op": "solve", "p": np.array(pbin)[perm].tolist(), "logOmega": np.array(b)[perm].tolist(), "N": 50, "theta": 4},
+    ])
+    inv = (abs(base["D"] - scaled["D"]) < 1e-9 and abs(base["C"] - scaled["C"]) < 1e-9
+           and abs(base["D"] - permd["D"]) < 1e-9 and abs(base["C"] - permd["C"]) < 1e-9)
+    record("skew equilibrium is invariant under ω → 22.2·ω and joint (p, ω) permutation", inv,
+           f"D* {base['D']:.6f}; cost {base['C']:.6f}")
+
+
 def main():
     rng = Generator(PCG64(20261127))
     test_hamming()
@@ -532,6 +630,7 @@ def main():
     test_frullani(rng)
     test_extremes()
     test_builders()
+    test_skewness()
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n{len(RESULTS) - len(failed)} of {len(RESULTS)} checks passed")
     sys.exit(1 if failed else 0)

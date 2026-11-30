@@ -882,6 +882,157 @@ function normalizeLogFitness(
   if (out.some((l) => !Number.isFinite(l))) return { ok: false, error: "a log-fitness value is not finite" };
   return { ok: true, values: out, note: null };
 }
+
+// --- regularized lower incomplete gamma P(a, x) and its inverse ---
+function gammaP(a: number, x: number): number {
+  if (x <= 0) return 0;
+  const lgam = lgammaFn(a);
+  if (x < a + 1) {
+    let ap = a;
+    let del = 1 / a;
+    let sum = del;
+    for (let n = 0; n < 400; n++) {
+      ap += 1;
+      del *= x / ap;
+      sum += del;
+      if (Math.abs(del) < Math.abs(sum) * 1e-16) break;
+    }
+    return sum * Math.exp(-x + a * Math.log(x) - lgam);
+  }
+  const tiny = 1e-300;
+  let b = x + 1 - a;
+  let c = 1 / tiny;
+  let d = 1 / b;
+  let h = d;
+  for (let i = 1; i < 400; i++) {
+    const an = -i * (i - a);
+    b += 2;
+    d = an * d + b;
+    if (Math.abs(d) < tiny) d = tiny;
+    c = b + an / c;
+    if (Math.abs(c) < tiny) c = tiny;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < 1e-16) break;
+  }
+  const q = Math.exp(-x + a * Math.log(x) - lgam) * h;
+  return 1 - q;
+}
+
+function gammaQuantile(a: number, q: number): number {
+  if (q <= 0) return 0;
+  if (q >= 1) return Infinity;
+  let hi = a + 10 * Math.sqrt(a) + 10;
+  while (gammaP(a, hi) < q && hi < 1e8) hi *= 2;
+  return bisect((x) => gammaP(a, x), q, 0, hi);
+}
+
+// --- Owen's T (Simpson) and skew-normal ---
+function owenT(h: number, a: number): number {
+  if (a === 0) return 0;
+  const sa = a < 0 ? -1 : 1;
+  const A = Math.abs(a);
+  const n = 256;
+  const dx = A / n;
+  const f = (x: number) => Math.exp(-0.5 * h * h * (1 + x * x)) / (1 + x * x);
+  let s = f(0) + f(A);
+  for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(i * dx);
+  return (sa * ((dx / 3) * s)) / (2 * Math.PI);
+}
+
+function snCdf(x: number, alpha: number): number {
+  return normCdf(x) - 2 * owenT(x, alpha);
+}
+
+function snPdf(x: number, alpha: number): number {
+  return 2 * Math.exp(-0.5 * x * x - 0.9189385332046727) * normCdf(alpha * x);
+}
+
+function snQuantile(q: number, alpha: number): number {
+  if (q <= 0) return -Infinity;
+  if (q >= 1) return Infinity;
+  let x = normQuantile(q);
+  let lo = -40;
+  let hi = 40;
+  for (let it = 0; it < 100; it++) {
+    const f = snCdf(x, alpha) - q;
+    if (f > 0) hi = x;
+    else lo = x;
+    const d = snPdf(x, alpha);
+    let xn = d > 1e-300 ? x - f / d : 0.5 * (lo + hi);
+    if (!(xn > lo && xn < hi)) xn = 0.5 * (lo + hi);
+    if (Math.abs(xn - x) < 1e-13 * (1 + Math.abs(xn))) {
+      x = xn;
+      break;
+    }
+    x = xn;
+  }
+  return x;
+}
+
+const SN_MAXSKEW = 0.5 * (4 - Math.PI) * Math.pow(Math.sqrt(2 / Math.PI), 3) / Math.pow(1 - 2 / Math.PI, 1.5);
+
+function snAlphaFromSkew(g1: number): number {
+  let s = Math.abs(g1);
+  const cap = SN_MAXSKEW * 0.999;
+  if (s > cap) s = cap;
+  if (s < 1e-12) return 0;
+  const k = (2 * s) / (4 - Math.PI);
+  const r = Math.pow(k, 2 / 3);
+  const u2 = r / (1 + r);
+  const b = Math.sqrt(2 / Math.PI);
+  let delta = Math.sqrt(u2) / b;
+  if (delta > 0.999999) delta = 0.999999;
+  const alpha = delta / Math.sqrt(1 - delta * delta);
+  return g1 < 0 ? -alpha : alpha;
+}
+
+// Standardized continuously-skewed families (mean 0, variance 1), signed target skewness g1.
+function standardSkewQuantile(family: string, q: number, g1: number): number {
+  if (Math.abs(g1) < 1e-9) return normQuantile(q);
+  if (family === "gamma") {
+    const a = 4 / (g1 * g1);
+    if (g1 > 0) return (gammaQuantile(a, q) - a) / Math.sqrt(a);
+    return -((gammaQuantile(a, 1 - q) - a) / Math.sqrt(a));
+  }
+  if (family === "skewnormal") {
+    const alpha = snAlphaFromSkew(g1);
+    const delta = alpha / Math.sqrt(1 + alpha * alpha);
+    const b = Math.sqrt(2 / Math.PI);
+    const mu = b * delta;
+    const sd = Math.sqrt(1 - b * b * delta * delta);
+    return (snQuantile(q, alpha) - mu) / sd;
+  }
+  return NaN;
+}
+
+// Largest reachable target skewness for a family (symmetric range ±value).
+function skewFamilyRange(family: string): number {
+  if (family === "skewnormal") return 0.95;
+  return 2;
+}
+
+// Build P log-fitness values with target skewness, then center and rescale so that the
+// realized (weighted or unweighted) mean is exactly 0 and the realized variance is exactly sigmaS^2.
+function buildSkewLogFitness(
+  P: number,
+  family: string,
+  g1: number,
+  sigmaS: number,
+  weights: number[] | null,
+  weighted: boolean,
+): Built {
+  if (!(sigmaS >= 0)) return { ok: false, error: "the log-fitness standard deviation must be non-negative" };
+  const raw = Array.from({ length: P }, (_, j) => standardSkewQuantile(family, (j + 0.5) / P, g1));
+  if (raw.some((v) => !Number.isFinite(v))) return { ok: false, error: "a quantile is not finite for this skewness" };
+  const w = weighted && weights ? weights : null;
+  const mom = weightedMoments(raw, w);
+  if (!(mom.variance > 0)) return { ok: false, error: "the discretized values have zero variance" };
+  const k = sigmaS / Math.sqrt(mom.variance);
+  const s = raw.map((v) => (v - mom.mean) * k);
+  return { ok: true, values: s, note: null };
+}
 // ==== BUILDERS END ====
 
 function onesFromZ(zv: number, P: number): number {
@@ -1380,6 +1531,850 @@ type SavedConfig = {
     warnings: string[];
   };
 };
+
+// ---- small SVG data charts for the skewness section ----
+function niceDomain(lo: number, hi: number): [number, number] {
+  if (!(hi > lo)) {
+    const d = Math.abs(lo) || 1;
+    return [lo - 0.1 * d, lo + 0.1 * d];
+  }
+  const pad = 0.08 * (hi - lo);
+  return [lo - pad, hi + pad];
+}
+
+function hex6(c: string): string {
+  return c.length >= 7 ? c.slice(0, 7) : c;
+}
+function lerpHex(a: string, b: string, t: number): string {
+  const pa = [1, 3, 5].map((i) => parseInt(hex6(a).slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => parseInt(hex6(b).slice(i, i + 2), 16));
+  const q = pa.map((v, k) => Math.round(v + (pb[k] - v) * t));
+  return "#" + q.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0")).join("");
+}
+
+type XYPoint = { x: number; y: number };
+type LineSeries = { name: string; color: string; points: XYPoint[] };
+type ChartMarker = { x: number; y: number; color: string; label: string };
+
+function MiniLines({
+  title,
+  caption,
+  xLabel,
+  yLabel,
+  series,
+  xRef,
+  yRef,
+  marker,
+  height = 220,
+}: {
+  title: string;
+  caption?: string;
+  xLabel: string;
+  yLabel: string;
+  series: LineSeries[];
+  xRef?: number;
+  yRef?: number;
+  marker?: ChartMarker | null;
+  height?: number;
+}) {
+  const theme = useHostTheme();
+  const W = 820;
+  const H = height;
+  const L = 58;
+  const R = 16;
+  const T = 14;
+  const B = 42;
+  const pw = W - L - R;
+  const ph = H - T - B;
+  const all = series.flatMap((s) => s.points);
+  if (!all.length) return null;
+  let xmin = Math.min(...all.map((p) => p.x));
+  let xmax = Math.max(...all.map((p) => p.x));
+  let ymin = Math.min(...all.map((p) => p.y));
+  let ymax = Math.max(...all.map((p) => p.y));
+  if (yRef !== undefined) {
+    ymin = Math.min(ymin, yRef);
+    ymax = Math.max(ymax, yRef);
+  }
+  if (marker) {
+    ymin = Math.min(ymin, marker.y);
+    ymax = Math.max(ymax, marker.y);
+    xmin = Math.min(xmin, marker.x);
+    xmax = Math.max(xmax, marker.x);
+  }
+  [ymin, ymax] = niceDomain(ymin, ymax);
+  const xs = (x: number) => L + (xmax === xmin ? pw / 2 : ((x - xmin) / (xmax - xmin)) * pw);
+  const ys = (y: number) => T + (ymax === ymin ? ph / 2 : ((ymax - y) / (ymax - ymin)) * ph);
+  const yticks = [ymin, (ymin + ymax) / 2, ymax];
+  const xticks = [xmin, (xmin + xmax) / 2, xmax];
+  return (
+    <Stack gap={4}>
+      <Text size="small" weight="semibold">
+        {title}
+      </Text>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto" }}>
+        {yticks.map((y, i) => (
+          <g key={`y${i}`}>
+            <line x1={L} x2={L + pw} y1={ys(y)} y2={ys(y)} stroke={theme.stroke.tertiary} />
+            <text x={L - 6} y={ys(y) + 4} textAnchor="end" fontSize={11} fill={theme.text.tertiary}>
+              {fmt(y, 3)}
+            </text>
+          </g>
+        ))}
+        {xticks.map((x, i) => (
+          <text key={`x${i}`} x={xs(x)} y={T + ph + 16} textAnchor="middle" fontSize={11} fill={theme.text.tertiary}>
+            {fmt(x, 2)}
+          </text>
+        ))}
+        {yRef !== undefined && (
+          <line x1={L} x2={L + pw} y1={ys(yRef)} y2={ys(yRef)} stroke={theme.stroke.secondary} strokeDasharray="4 4" />
+        )}
+        {xRef !== undefined && xRef >= xmin && xRef <= xmax && (
+          <line x1={xs(xRef)} x2={xs(xRef)} y1={T} y2={T + ph} stroke={theme.stroke.secondary} strokeDasharray="4 4" />
+        )}
+        {series.map((s, si) => {
+          const d = s.points.map((p, i) => `${i ? "L" : "M"}${xs(p.x).toFixed(1)},${ys(p.y).toFixed(1)}`).join(" ");
+          return <path key={si} d={d} fill="none" stroke={s.color} strokeWidth={1.8} />;
+        })}
+        {marker && (
+          <circle cx={xs(marker.x)} cy={ys(marker.y)} r={4.5} fill={marker.color} stroke={theme.bg.editor} strokeWidth={1.2} />
+        )}
+        <text x={L + pw / 2} y={H - 6} textAnchor="middle" fontSize={11} fill={theme.text.secondary}>
+          {xLabel}
+        </text>
+        <text
+          x={12}
+          y={T + ph / 2}
+          textAnchor="middle"
+          fontSize={11}
+          fill={theme.text.secondary}
+          transform={`rotate(-90 12 ${T + ph / 2})`}
+        >
+          {yLabel}
+        </text>
+      </svg>
+      <Row gap={14} wrap>
+        {series.map((s, si) => (
+          <Row key={si} gap={4}>
+            <span style={{ display: "inline-block", width: 14, height: 3, background: s.color }} />
+            <Text size="small" tone="tertiary">
+              {s.name}
+            </Text>
+          </Row>
+        ))}
+        {marker && (
+          <Row gap={4}>
+            <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: marker.color }} />
+            <Text size="small" tone="tertiary">
+              {marker.label}
+            </Text>
+          </Row>
+        )}
+      </Row>
+      {caption && (
+        <Text size="small" tone="tertiary">
+          {caption}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+type ScatterPoint = { x: number; y: number; c: number; label?: string };
+
+function MiniScatter({
+  title,
+  caption,
+  xLabel,
+  yLabel,
+  points,
+  isoEta,
+  N,
+  colorLo,
+  colorHi,
+  marker,
+  height = 320,
+}: {
+  title: string;
+  caption?: string;
+  xLabel: string;
+  yLabel: string;
+  points: ScatterPoint[];
+  isoEta: number[];
+  N: number;
+  colorLo: string;
+  colorHi: string;
+  marker?: ChartMarker | null;
+  height?: number;
+}) {
+  const theme = useHostTheme();
+  const W = 820;
+  const H = height;
+  const L = 64;
+  const R = 16;
+  const T = 14;
+  const B = 46;
+  const pw = W - L - R;
+  const ph = H - T - B;
+  if (!points.length) return null;
+  const xsAll = points.map((p) => p.x).concat(marker ? [marker.x] : []);
+  const ysAll = points.map((p) => p.y).concat(marker ? [marker.y] : []);
+  let [xmin, xmax] = niceDomain(Math.min(0, ...xsAll), Math.max(...xsAll));
+  let [ymin, ymax] = niceDomain(Math.min(0, ...ysAll), Math.max(...ysAll));
+  xmin = Math.max(0, xmin);
+  ymin = Math.max(0, ymin);
+  const xs = (x: number) => L + (xmax === xmin ? pw / 2 : ((x - xmin) / (xmax - xmin)) * pw);
+  const ys = (y: number) => T + (ymax === ymin ? ph / 2 : ((ymax - y) / (ymax - ymin)) * ph);
+  const cmin = Math.min(...points.map((p) => p.c));
+  const cmax = Math.max(...points.map((p) => p.c));
+  const mid = "#cfcabf";
+  const col = (c: number) => {
+    const t = cmax === cmin ? 0.5 : (c - cmin) / (cmax - cmin);
+    return t < 0.5 ? lerpHex(colorLo, mid, t * 2) : lerpHex(mid, colorHi, (t - 0.5) * 2);
+  };
+  const yticks = [ymin, (ymin + ymax) / 2, ymax];
+  const xticks = [xmin, (xmin + xmax) / 2, xmax];
+  return (
+    <Stack gap={4}>
+      <Text size="small" weight="semibold">
+        {title}
+      </Text>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto" }}>
+        {yticks.map((y, i) => (
+          <g key={`y${i}`}>
+            <line x1={L} x2={L + pw} y1={ys(y)} y2={ys(y)} stroke={theme.stroke.tertiary} />
+            <text x={L - 6} y={ys(y) + 4} textAnchor="end" fontSize={11} fill={theme.text.tertiary}>
+              {fmt(y, 2)}
+            </text>
+          </g>
+        ))}
+        {xticks.map((x, i) => (
+          <text key={`x${i}`} x={xs(x)} y={T + ph + 16} textAnchor="middle" fontSize={11} fill={theme.text.tertiary}>
+            {fmt(x, 4)}
+          </text>
+        ))}
+        {isoEta.map((e, i) => {
+          const x1 = xmin;
+          const x2 = xmax;
+          const yA = N * e * x1;
+          const yB = N * e * x2;
+          const cy = Math.min(yB, ymax);
+          const cx = N * e > 0 ? cy / (N * e) : x2;
+          return (
+            <g key={`iso${i}`}>
+              <line x1={xs(x1)} y1={ys(Math.min(yA, ymax))} x2={xs(cx)} y2={ys(cy)} stroke={theme.stroke.secondary} strokeDasharray="3 3" />
+              <text x={xs(cx) - 4} y={ys(cy) + 12} textAnchor="end" fontSize={10} fill={theme.text.tertiary}>
+                η = {fmt(e, 1)}
+              </text>
+            </g>
+          );
+        })}
+        {points.map((p, i) => (
+          <circle key={i} cx={xs(p.x)} cy={ys(p.y)} r={3.6} fill={col(p.c)} stroke={theme.stroke.tertiary} strokeWidth={0.5} />
+        ))}
+        {marker && (
+          <circle cx={xs(marker.x)} cy={ys(marker.y)} r={5} fill="none" stroke={marker.color} strokeWidth={2} />
+        )}
+        <text x={L + pw / 2} y={H - 6} textAnchor="middle" fontSize={11} fill={theme.text.secondary}>
+          {xLabel}
+        </text>
+        <text
+          x={12}
+          y={T + ph / 2}
+          textAnchor="middle"
+          fontSize={11}
+          fill={theme.text.secondary}
+          transform={`rotate(-90 12 ${T + ph / 2})`}
+        >
+          {yLabel}
+        </text>
+      </svg>
+      <Row gap={10} wrap>
+        <Row gap={4}>
+          <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: 12, background: colorLo }} />
+          <Text size="small" tone="tertiary">
+            skew {fmt(cmin, 2)}
+          </Text>
+        </Row>
+        <Row gap={4}>
+          <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: 12, background: colorHi }} />
+          <Text size="small" tone="tertiary">
+            skew {fmt(cmax, 2)}
+          </Text>
+        </Row>
+        {marker && (
+          <Row gap={4}>
+            <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: 12, border: `2px solid ${marker.color}` }} />
+            <Text size="small" tone="tertiary">
+              {marker.label}
+            </Text>
+          </Row>
+        )}
+        <Text size="small" tone="tertiary">
+          dashed lines: constant efficiency D* = N η ⟨C⟩*
+        </Text>
+      </Row>
+      {caption && (
+        <Text size="small" tone="tertiary">
+          {caption}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+type SkRow = { g1: number; skew: number; exk: number; eta: number | null; D: number; C: number; ok: boolean };
+
+const SK_SIGMA_CHOICES = [0.15, 0.3, 0.6, 1, 2, 4];
+
+function skewSweep(
+  family: string,
+  sigma: number,
+  P: number,
+  N: number,
+  theta: number,
+  weights: number[],
+  weighted: boolean,
+  points: number,
+): SkRow[] {
+  const range = skewFamilyRange(family);
+  const rows: SkRow[] = [];
+  for (let i = 0; i < points; i++) {
+    const g1 = -range + (2 * range * i) / (points - 1);
+    const built = buildSkewLogFitness(P, family, g1, sigma, weights, weighted);
+    if (!built.ok) continue;
+    const mom = weightedMoments(built.values, weighted ? weights : null);
+    const res = solveEquilibrium(weights, built.values, N, theta);
+    rows.push({ g1, skew: mom.skewness, exk: mom.exKurtosis, eta: res.eta, D: res.D, C: res.C, ok: res.ok });
+  }
+  return rows;
+}
+
+function SkewnessSection() {
+  const theme = useHostTheme();
+  const [P, setP] = useCanvasState("skP", 33);
+  const [N, setN] = useCanvasState("skN", 50);
+  const [theta, setTheta] = useCanvasState("skTheta", 4);
+  const [family, setFamily] = useCanvasState("skFamily", "gamma");
+  const [family2, setFamily2] = useCanvasState("skFamily2", "none");
+  const [pKind, setPKind] = useCanvasState("skPKind", "uniform");
+  const [weighted, setWeighted] = useCanvasState("skWeighted", false);
+  const [sigmas, setSigmas] = useCanvasState<number[]>("skSigmas", [0.3, 0.6, 1, 2]);
+  const [focusSigma, setFocusSigma] = useCanvasState("skFocusSigma", 1);
+  const [g1, setG1] = useCanvasState("skG1", 0.8);
+  const [histScale, setHistScale] = useCanvasState("skHistScale", "log");
+  const [histWeighted, setHistWeighted] = useCanvasState("skHistWeighted", false);
+  const [empText, setEmpText] = useCanvasState("skEmpText", "");
+
+  const weights = useMemo(() => {
+    if (pKind === "binomial") {
+      const b = buildP("binomial", P, { center: 0.5, width: 0.1, sep: 0.5, skew: 1 }, []);
+      return b.ok ? b.values : Array(P).fill(1 / P);
+    }
+    return Array(P).fill(1 / P);
+  }, [pKind, P]);
+
+  const range = skewFamilyRange(family);
+  const points = 25;
+  const palette = theme.chart.palette;
+  const sigmaColors = [palette.blue, palette.deepOrange, palette.green, palette.purple, palette.vibrantTeal, palette.goldenYellow];
+
+  // sweeps for each selected sigma (family 1)
+  const sweeps = useMemo(
+    () => sigmas.map((s) => ({ sigma: s, rows: skewSweep(family, s, P, N, theta, weights, weighted, points) })),
+    [sigmas, family, P, N, theta, weights, weighted],
+  );
+  // focus sweep (family 1) and optional comparison family at the focus sigma
+  const focus = useMemo(
+    () => skewSweep(family, focusSigma, P, N, theta, weights, weighted, points),
+    [family, focusSigma, P, N, theta, weights, weighted],
+  );
+  const focus2 = useMemo(
+    () => (family2 === "none" ? null : skewSweep(family2, focusSigma, P, N, theta, weights, weighted, points)),
+    [family2, focusSigma, P, N, theta, weights, weighted],
+  );
+
+  // panel A: current fitness distribution and its realized moments
+  const histBuilt = useMemo(
+    () => buildSkewLogFitness(P, family, g1, focusSigma, weights, weighted),
+    [P, family, g1, focusSigma, weights, weighted],
+  );
+  const momU = histBuilt.ok ? weightedMoments(histBuilt.values, null) : null;
+  const momW = histBuilt.ok ? weightedMoments(histBuilt.values, weights) : null;
+  const histData = useMemo(() => {
+    if (!histBuilt.ok) return null;
+    const vals = histScale === "log" ? histBuilt.values : histBuilt.values.map((v) => Math.exp(v));
+    const lo = Math.min(...vals);
+    const hi = Math.max(...vals);
+    const bins = 22;
+    const w = histWeighted ? weights : vals.map(() => 1 / P);
+    const h = Array(bins).fill(0);
+    const span = hi - lo || 1;
+    vals.forEach((v, j) => {
+      let b = Math.floor(((v - lo) / span) * bins);
+      if (b >= bins) b = bins - 1;
+      if (b < 0) b = 0;
+      h[b] += w[j];
+    });
+    const cats = Array.from({ length: bins }, (_, b) => (b % 4 === 0 ? fmt(lo + ((b + 0.5) / bins) * span, 2) : ""));
+    return { h, cats };
+  }, [histBuilt, histScale, histWeighted, weights, P]);
+
+  // empirical point
+  const emp = useMemo(() => {
+    const arr = parseArray(empText);
+    if (!arr || arr.length < 3 || arr.some((x) => !(x > 0))) return null;
+    const Pe = arr.length;
+    const s = arr.map((x) => Math.log(x));
+    const we = Array(Pe).fill(1 / Pe);
+    const mom = weightedMoments(s, null);
+    const centered = s.map((v) => v - mom.mean);
+    const reflected = centered.map((v) => -v);
+    const resO = solveEquilibrium(we, centered, N, theta);
+    const resR = solveEquilibrium(we, reflected, N, theta);
+    const momR = weightedMoments(reflected, null);
+    return { Pe, mom, momR, resO, resR, centered, reflected, we };
+  }, [empText, N, theta]);
+
+  const toggleSigma = (s: number) => {
+    setSigmas((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s].sort((a, b) => a - b)));
+  };
+
+  // decomposition relative to the symmetric point of the focus sweep
+  const decomp = useMemo(() => {
+    if (!focus.length) return null;
+    const ref = focus.reduce((a, b) => (Math.abs(b.skew) < Math.abs(a.skew) ? b : a));
+    if (!ref.eta || !(ref.D > 0) || !(ref.C > 0)) return null;
+    const e0 = ref.eta;
+    const d0 = ref.D;
+    const c0 = ref.C;
+    const dSeries: XYPoint[] = [];
+    const cSeries: XYPoint[] = [];
+    const eSeries: XYPoint[] = [];
+    focus.forEach((r) => {
+      if (!r.eta || !(r.D > 0) || !(r.C > 0)) return;
+      dSeries.push({ x: r.skew, y: Math.log(r.D / d0) });
+      cSeries.push({ x: r.skew, y: -Math.log(r.C / c0) });
+      eSeries.push({ x: r.skew, y: Math.log(r.eta / e0) });
+    });
+    return { ref, dSeries, cSeries, eSeries };
+  }, [focus]);
+
+  const exportObj = useMemo(() => {
+    return {
+      settings: { P, N, theta, family, pKind, weighted, focusSigma, family2 },
+      limit_4N_over_theta: (4 * N) / theta,
+      focus_sweep: focus.map((r) => ({
+        g1_target: r.g1,
+        skew_realized: r.skew,
+        exkurtosis_realized: r.exk,
+        eta: r.eta,
+        D_bits: r.D,
+        cost_bits: r.C,
+        eta_over_limit: r.eta === null ? null : r.eta / ((4 * N) / theta),
+      })),
+      current_distribution: histBuilt.ok
+        ? {
+            g1_target: g1,
+            log_fitness: histBuilt.values,
+            fitness: histBuilt.values.map((v) => Math.exp(v)),
+            weights,
+            realized_unweighted: momU,
+            realized_weighted: momW,
+          }
+        : { error: histBuilt.error },
+      empirical: emp
+        ? {
+            P: emp.Pe,
+            realized: emp.mom,
+            realized_reflected: emp.momR,
+            original: { eta: emp.resO.eta, D_bits: emp.resO.D, cost_bits: emp.resO.C, lnW_method: emp.resO.lnWMethod, lnW_error: emp.resO.lnWErr },
+            reflected: { eta: emp.resR.eta, D_bits: emp.resR.D, cost_bits: emp.resR.C, lnW_method: emp.resR.lnWMethod, lnW_error: emp.resR.lnWErr },
+          }
+        : null,
+    };
+  }, [P, N, theta, family, pKind, weighted, focusSigma, family2, focus, histBuilt, g1, weights, momU, momW, emp]);
+
+  const limit = (4 * N) / theta;
+  const varPreserved = momW && Math.abs(momW.variance - focusSigma * focusSigma) < 1e-9;
+
+  // iso-efficiency values spanning the focus data
+  const etasForIso = focus.filter((r) => r.eta !== null).map((r) => r.eta as number);
+  const isoEta = etasForIso.length
+    ? [Math.min(...etasForIso), (Math.min(...etasForIso) + Math.max(...etasForIso)) / 2, Math.max(...etasForIso)]
+    : [];
+
+  const skewSeries = (key: "eta" | "D" | "C") =>
+    [
+      { name: `${family}`, color: palette.blue, points: focus.filter((r) => r[key] !== null).map((r) => ({ x: r.skew, y: r[key] as number })) },
+      ...(focus2
+        ? [{ name: `${family2}`, color: palette.deepOrange, points: focus2.filter((r) => r[key] !== null).map((r) => ({ x: r.skew, y: r[key] as number })) }]
+        : []),
+    ] as LineSeries[];
+
+  return (
+    <Stack gap={14}>
+      <Stack gap={4}>
+        <H2>Skewness and maintenance efficiency</H2>
+        <Text tone="secondary">
+          Does more positive skewness of the log-fitness landscape raise the cost of maintaining information and lower
+          efficiency? Each log-fitness vector is built from deterministic quantiles of a standardized family, then centered
+          and rescaled so the realized mean is 0 and the realized variance is exactly σ_s². The skewness slider sets the
+          target skewness; the horizontal axis of every sweep is the realized skewness of the finite vector. γ₁ and γ₂ are
+          the realized (weighted or unweighted) skewness and excess kurtosis.
+        </Text>
+      </Stack>
+
+      <Card>
+        <CardHeader>Controls</CardHeader>
+        <CardBody>
+          <Stack gap={12}>
+            <Grid columns={3} gap={16}>
+              <Slider label="phenotypes P" value={P} min={5} max={129} step={1} onChange={(v) => setP(Math.round(v))} display={`P = ${P}`} />
+              <Slider label="population size N" value={N} min={5} max={150} step={1} onChange={(v) => setN(Math.round(v))} display={`N = ${N}`} />
+              <Slider label="Dirichlet concentration θ" value={theta} min={0.5} max={16} step={0.5} onChange={setTheta} display={`θ = ${fmt(theta, 1)}`} />
+            </Grid>
+            <Grid columns={3} gap={16}>
+              <Stack gap={4}>
+                <Text size="small" tone="secondary">
+                  distribution family
+                </Text>
+                <Select
+                  value={family}
+                  onChange={setFamily}
+                  options={[
+                    { value: "gamma", label: "standardized Gamma" },
+                    { value: "skewnormal", label: "skew-normal" },
+                  ]}
+                />
+              </Stack>
+              <Stack gap={4}>
+                <Text size="small" tone="secondary">
+                  compare with a second family
+                </Text>
+                <Select
+                  value={family2}
+                  onChange={setFamily2}
+                  options={[
+                    { value: "none", label: "none" },
+                    { value: "gamma", label: "standardized Gamma" },
+                    { value: "skewnormal", label: "skew-normal" },
+                  ]}
+                />
+              </Stack>
+              <Stack gap={4}>
+                <Text size="small" tone="secondary">
+                  neutral weights p_j
+                </Text>
+                <Select
+                  value={pKind}
+                  onChange={setPKind}
+                  options={[
+                    { value: "uniform", label: "uniform 1/P (default)" },
+                    { value: "binomial", label: "binomial C(P−1, j)/2^(P−1)" },
+                  ]}
+                />
+              </Stack>
+            </Grid>
+            <Row gap={16} wrap>
+              <Row gap={8}>
+                <Toggle checked={weighted} onChange={setWeighted} />
+                <Text size="small" tone="secondary">
+                  {weighted ? "match neutral-weighted moments (Σ p_j s_j = 0, Var_p = σ_s²)" : "match unweighted moments (mean 0, variance σ_s²)"}
+                </Text>
+              </Row>
+              <Slider
+                label="focus σ_s (panels A, C, D and the slider below)"
+                value={focusSigma}
+                min={0.1}
+                max={4}
+                step={0.05}
+                onChange={setFocusSigma}
+                display={`σ_s = ${fmt(focusSigma, 2)}`}
+              />
+            </Row>
+            <Stack gap={4}>
+              <Text size="small" tone="secondary">
+                σ_s curves drawn in panel B
+              </Text>
+              <Row gap={8} wrap>
+                {SK_SIGMA_CHOICES.map((s) => (
+                  <Pill key={s} tone={sigmas.includes(s) ? "info" : "neutral"} onClick={() => toggleSigma(s)}>
+                    {fmt(s, 2)}
+                  </Pill>
+                ))}
+              </Row>
+            </Stack>
+          </Stack>
+        </CardBody>
+      </Card>
+
+      {/* Panel A: the fitness distribution */}
+      <Card>
+        <CardHeader trailing={
+          <Row gap={8} wrap>
+            <Pill tone={histScale === "log" ? "info" : "neutral"} onClick={() => setHistScale("log")}>
+              log ω
+            </Pill>
+            <Pill tone={histScale === "fitness" ? "info" : "neutral"} onClick={() => setHistScale("fitness")}>
+              ω
+            </Pill>
+            <Pill tone={histWeighted ? "info" : "neutral"} onClick={() => setHistWeighted(!histWeighted)}>
+              {histWeighted ? "weighted by p_j" : "unweighted"}
+            </Pill>
+          </Row>
+        }>
+          A. The fitness distribution at the chosen skewness
+        </CardHeader>
+        <CardBody>
+          <Stack gap={10}>
+            <Slider
+              label="target skewness γ₁ (distribution parameter set internally)"
+              value={g1}
+              min={-range}
+              max={range}
+              step={0.02}
+              onChange={setG1}
+              display={`target γ₁ = ${fmt(g1, 2)}`}
+            />
+            {histBuilt.ok && histData ? (
+              <>
+                <BarChart
+                  categories={histData.cats}
+                  series={[{ name: histScale === "log" ? "log-fitness" : "fitness", data: histData.h }]}
+                  height={220}
+                  beginAtZero
+                />
+                <Text size="small" tone="tertiary">
+                  Histogram of {histScale === "log" ? "log-fitness log ω" : "fitness ω"} across phenotypes,
+                  {histWeighted ? " weighted by the neutral weight p_j." : " each phenotype counted equally."} The family
+                  parameter is set from the target skewness; the bars show the realized finite distribution.
+                </Text>
+                {momU && momW && (
+                  <Grid columns={4} gap={12}>
+                    <Stat value={fmt(weighted ? momW.mean : momU.mean, 3)} label={weighted ? "realized mean (p-weighted)" : "realized mean (unweighted)"} />
+                    <Stat value={fmt(weighted ? momW.variance : momU.variance, 4)} label="realized variance σ_s²" />
+                    <Stat value={fmt(weighted ? momW.skewness : momU.skewness, 3)} label="realized skewness γ₁" tone="info" />
+                    <Stat value={fmt(weighted ? momW.exKurtosis : momU.exKurtosis, 3)} label="realized excess kurtosis γ₂" />
+                  </Grid>
+                )}
+                {momU && momW && (
+                  <Text size="small" tone="tertiary">
+                    Unweighted: mean {fmt(momU.mean, 3)}, variance {fmt(momU.variance, 4)}, skew {fmt(momU.skewness, 3)}, exkurt{" "}
+                    {fmt(momU.exKurtosis, 3)}. p-weighted: mean {fmt(momW.mean, 3)}, variance {fmt(momW.variance, 4)}, skew{" "}
+                    {fmt(momW.skewness, 3)}, exkurt {fmt(momW.exKurtosis, 3)}. Variance target σ_s² = {fmt(focusSigma * focusSigma, 4)}{" "}
+                    {varPreserved ? "(preserved under the matched weighting)" : ""}.
+                  </Text>
+                )}
+              </>
+            ) : (
+              <Callout tone="danger" title="No distribution">
+                {histBuilt.ok ? "nothing to show" : histBuilt.error}
+              </Callout>
+            )}
+          </Stack>
+        </CardBody>
+      </Card>
+
+      {/* Panel B: observables vs skewness */}
+      <Card>
+        <CardHeader>B. Equilibrium observables versus realized skewness</CardHeader>
+        <CardBody>
+          <Stack gap={16}>
+            <MiniLines
+              title="Maintenance efficiency η"
+              xLabel="realized skewness γ₁"
+              yLabel="η"
+              xRef={0}
+              series={sweeps.map((s, i) => ({
+                name: `σ_s = ${fmt(s.sigma, 2)}`,
+                color: sigmaColors[i % sigmaColors.length],
+                points: s.rows.filter((r) => r.eta !== null).map((r) => ({ x: r.skew, y: r.eta as number })),
+              }))}
+              marker={emp && emp.resO.eta !== null ? { x: emp.mom.skewness, y: emp.resO.eta, color: theme.text.primary, label: "empirical" } : null}
+              caption="Vertical dashed line: zero skewness. One curve per selected σ_s."
+            />
+            <MiniLines
+              title="Equilibrium information D*"
+              xLabel="realized skewness γ₁"
+              yLabel="D* (bits)"
+              xRef={0}
+              series={sweeps.map((s, i) => ({
+                name: `σ_s = ${fmt(s.sigma, 2)}`,
+                color: sigmaColors[i % sigmaColors.length],
+                points: s.rows.map((r) => ({ x: r.skew, y: r.D })),
+              }))}
+            />
+            <MiniLines
+              title="Expected selection cost ⟨C⟩*"
+              xLabel="realized skewness γ₁"
+              yLabel="⟨C⟩* (bits)"
+              xRef={0}
+              series={sweeps.map((s, i) => ({
+                name: `σ_s = ${fmt(s.sigma, 2)}`,
+                color: sigmaColors[i % sigmaColors.length],
+                points: s.rows.map((r) => ({ x: r.skew, y: r.C })),
+              }))}
+            />
+            {family2 !== "none" && (
+              <Stack gap={8}>
+                <Text size="small" tone="secondary">
+                  Family comparison at σ_s = {fmt(focusSigma, 2)}: {family} versus {family2} on the same axes (matched realized variance).
+                </Text>
+                <Grid columns={3} gap={12}>
+                  <MiniLines title="η" xLabel="realized skewness" yLabel="η" xRef={0} height={180} series={skewSeries("eta")} />
+                  <MiniLines title="D*" xLabel="realized skewness" yLabel="D* (bits)" xRef={0} height={180} series={skewSeries("D")} />
+                  <MiniLines title="⟨C⟩*" xLabel="realized skewness" yLabel="⟨C⟩* (bits)" xRef={0} height={180} series={skewSeries("C")} />
+                </Grid>
+              </Stack>
+            )}
+          </Stack>
+        </CardBody>
+      </Card>
+
+      {/* Panel C: information vs cost */}
+      <Card>
+        <CardHeader>C. Information versus cost, colored by skewness (σ_s = {fmt(focusSigma, 2)})</CardHeader>
+        <CardBody>
+          <MiniScatter
+            title="D* against ⟨C⟩*"
+            xLabel="expected selection cost ⟨C⟩* (bits)"
+            yLabel="equilibrium information D* (bits)"
+            points={focus.filter((r) => r.eta !== null).map((r) => ({ x: r.C, y: r.D, c: r.skew }))}
+            isoEta={isoEta}
+            N={N}
+            colorLo={palette.blue}
+            colorHi={palette.deepOrange}
+            marker={emp ? { x: emp.resO.C, y: emp.resO.D, color: theme.text.primary, label: "empirical" } : null}
+            caption="A point above a dashed line maintains more information than another at the same cost. Blue is the most negative skewness on the sweep, orange the most positive."
+          />
+        </CardBody>
+      </Card>
+
+      {/* Panel D: decomposition */}
+      <Card>
+        <CardHeader>D. Why efficiency changes: information term versus cost term (σ_s = {fmt(focusSigma, 2)})</CardHeader>
+        <CardBody>
+          {decomp ? (
+            <Stack gap={8}>
+              <MiniLines
+                title="log η(γ₁)/η(0) split into log D*(γ₁)/D*(0) and −log ⟨C⟩*(γ₁)/⟨C⟩*(0)"
+                xLabel="realized skewness γ₁"
+                yLabel="log ratio relative to symmetry"
+                xRef={0}
+                yRef={0}
+                series={[
+                  { name: "information term  log D*/D*₀", color: palette.blue, points: decomp.dSeries },
+                  { name: "cost term  −log ⟨C⟩*/⟨C⟩*₀", color: palette.deepOrange, points: decomp.cSeries },
+                  { name: "sum = log η/η₀", color: palette.green, points: decomp.eSeries },
+                ]}
+                caption="The reference is the symmetric vector (realized skewness nearest 0). If the orange cost term dominates the sum, efficiency changes are cost-driven."
+              />
+            </Stack>
+          ) : (
+            <Text tone="secondary">No valid symmetric reference for this setting.</Text>
+          )}
+        </CardBody>
+      </Card>
+
+      {/* Empirical */}
+      <Card>
+        <CardHeader>Empirical fitness vector (a distribution of fitness values across measured variants, not a DFE)</CardHeader>
+        <CardBody>
+          <Stack gap={10}>
+            <Text size="small" tone="secondary">
+              Paste measured fitness values ω (any separators). The model treats them as the fitnesses of P phenotypes under
+              uniform neutral weights. The log values are centered; the reflected version negates the centered log-fitness.
+              This is a distribution of fitness values across variants, not a distribution of mutational effects.
+            </Text>
+            <TextArea
+              value={empText}
+              onChange={setEmpText}
+              placeholder="e.g. 1.00, 0.92, 1.14, 0.78, 1.33, ..."
+              rows={3}
+            />
+            {emp ? (
+              <Stack gap={8}>
+                <Grid columns={4} gap={12}>
+                  <Stat value={String(emp.Pe)} label="values P" />
+                  <Stat value={fmt(emp.mom.variance, 4)} label="log-fitness variance" />
+                  <Stat value={fmt(emp.mom.skewness, 3)} label="realized skewness" tone="info" />
+                  <Stat value={fmt(emp.mom.exKurtosis, 3)} label="excess kurtosis" />
+                </Grid>
+                <Table
+                  headers={["vector", "skewness", "η", "D* (bits)", "⟨C⟩* (bits)", "lnW method"]}
+                  columnAlign={["left", "right", "right", "right", "right", "left"]}
+                  rows={[
+                    ["measured (centered)", fmt(emp.mom.skewness, 3), fmt(emp.resO.eta, 3), fmt(emp.resO.D, 4), fmt(emp.resO.C, 5), emp.resO.lnWMethod],
+                    ["reflected", fmt(emp.momR.skewness, 3), fmt(emp.resR.eta, 3), fmt(emp.resR.D, 4), fmt(emp.resR.C, 5), emp.resR.lnWMethod],
+                  ]}
+                  striped
+                />
+                <Text size="small" tone="tertiary">
+                  The empirical point is drawn in black on panels B (η) and C. Its reflection has the same variance and
+                  kurtosis but opposite skewness.
+                </Text>
+              </Stack>
+            ) : (
+              empText.trim().length > 0 && (
+                <Callout tone="warning" title="Could not read the vector">
+                  Provide at least 3 strictly positive fitness values.
+                </Callout>
+              )
+            )}
+          </Stack>
+        </CardBody>
+      </Card>
+
+      <CollapsibleSection title="Export the current sweep and distribution (JSON)" defaultOpen={false}>
+        <TextArea value={JSON.stringify(exportObj, null, 2)} onChange={() => {}} rows={12} />
+      </CollapsibleSection>
+
+      <Stack gap={6}>
+        <H3>What the sweeps show</H3>
+        <Text size="small" tone="secondary">
+          From the systematic runs (gamma family unless stated; uniform p; P = 33, N = 50, θ = 4 unless varied), using realized
+          moments throughout:
+        </Text>
+        <Text size="small" tone="secondary">
+          • Expected cost ⟨C⟩* increases monotonically with skewness in every regime tested — every σ_s ∈ {`{0.15…4}`}, every
+          N ∈ {`{10…150}`}, every θ ∈ {`{0.5…16}`}, every P ∈ {`{17…129}`}. Equilibrium information D* also increases monotonically
+          with skewness everywhere. So more positive skewness both stores more information and costs more.
+        </Text>
+        <Text size="small" tone="secondary">
+          • Efficiency η decreases monotonically with skewness only under strong enough selection. At N = 50, θ = 4 this holds for
+          σ_s ≳ 0.6 (e.g. σ_s = 1: η = 15.08 at γ₁ = −1.47, 10.35 at 0, 8.63 at +1.47). It fails — η becomes non-monotone with a
+          maximum near symmetry — at weak spread (σ_s = 0.15: η = 31.0 at −1.47, 32.7 at 0, 25.4 at +1.47), and likewise at small
+          N (10, 25), large θ (16), or large P (129). These are genuine counterexamples to a universal monotone decrease.
+        </Text>
+        <Text size="small" tone="secondary">
+          • Mirror test (identical variance and excess kurtosis, opposite skewness): the negative-skew vector is always more
+          efficient. At σ_s = 1, |γ₁| ≈ 1.40, η = 14.90 (negative) versus 8.68 (positive); cost 0.0216 versus 0.0470; D* 16.11
+          versus 20.39. Decomposing, log η₊/η₋ = log(D*₊/D*₋) − log(C₊/C₋) ≈ 0.24 − 0.78: the cost term is about three times the
+          information term, so the efficiency gap is predominantly cost-driven. Because variance and kurtosis are held exactly
+          equal, the effect is genuinely odd-moment (skewness) driven, not a kurtosis artifact.
+        </Text>
+        <Text size="small" tone="secondary">
+          • Family independence: at matched realized variance and skewness, gamma and skew-normal give η within ≈ 1% (skew 0.5:
+          9.58 versus 9.59) despite different excess kurtosis. Kurtosis is a small secondary effect (skew 0.7: gamma γ₂ = +0.21,
+          η = 9.29; skew-normal γ₂ = +0.03, η = 9.42). Feasibility bound γ₂ ≥ γ₁² − 2 limits any fixed-kurtosis skewness sweep;
+          the mirror comparison is the exact fixed-variance-and-kurtosis control.
+        </Text>
+        <Text size="small" tone="secondary">
+          Conclusion: the relationship between landscape shape and the cost of maintaining information is robust and genuinely
+          skewness-driven — more positive skewness raises cost and, under moderate-to-strong selection, lowers efficiency,
+          predominantly through cost. It is not a universal monotone law: under weak selection efficiency peaks near symmetry.
+        </Text>
+      </Stack>
+
+      <Callout tone="info" title="Weak-selection limit">
+        <Text size="small">
+          4N/θ = {fmt(limit, 2)} for these settings. η is reported in the same units everywhere on this page.
+        </Text>
+      </Callout>
+    </Stack>
+  );
+}
 
 export default function FitnessDistributionMaintenance() {
   const theme = useHostTheme();
@@ -2540,7 +3535,12 @@ export default function FitnessDistributionMaintenance() {
         </Card>
       )}
 
+      {/* ---- skewness study ---- */}
+      <Divider />
+      <SkewnessSection />
+
       {/* ---- experiments ---- */}
+      <Divider />
       <Stack gap={10}>
         <H2>Compare experiments</H2>
         <Row gap={8} align="end" wrap>
