@@ -2376,6 +2376,208 @@ function SkewnessSection() {
   );
 }
 
+// ---- free fitness and the competition between neutral architectures ----
+// Paper's discrete density-of-states Boltzmann (Barton & Tkačik, PNAS 2026, Figs 2–3),
+// a closed-form model kept separate from the Dirichlet solver above. A regulatory
+// parameter q is the neutral fraction of sequence space that binds a TF. A fraction f
+// of loci are selected to bind, 1−f to avoid; each error costs log-fitness s. Per locus,
+//   bind target:  states (bind w=0, avoid w=−s), neutral (q, 1−q)
+//   avoid target: states (bind w=−s, avoid w=0), neutral (q, 1−q)
+// ψ_z = q_z e^{2N w_z}/Z, D = Σ ψ_z log₂(ψ_z/q_z) (bits), F = ln Z /(2N).
+function xlog2x(x: number): number {
+  return x > 0 ? x * Math.log2(x) : 0;
+}
+
+type FFPoint = { q: number; F: number; W: number; D: number };
+
+function binaryFreeFit(q: number, N: number, s: number, f: number): FFPoint {
+  const e = Math.exp(-2 * N * s);
+  // bind target
+  const Zb = q + (1 - q) * e;
+  const pb0 = q / Zb;
+  const pb1 = ((1 - q) * e) / Zb;
+  const Wb = -s * pb1;
+  const Db = xlog2x(pb0) - pb0 * Math.log2(q) + xlog2x(pb1) - pb1 * Math.log2(1 - q);
+  const Fb = Math.log(Zb) / (2 * N);
+  // avoid target
+  const Za = q * e + (1 - q);
+  const pa0 = (q * e) / Za;
+  const pa1 = (1 - q) / Za;
+  const Wa = -s * pa0;
+  const Da = xlog2x(pa0) - pa0 * Math.log2(q) + xlog2x(pa1) - pa1 * Math.log2(1 - q);
+  const Fa = Math.log(Za) / (2 * N);
+  return { q, F: f * Fb + (1 - f) * Fa, W: f * Wb + (1 - f) * Wa, D: f * Db + (1 - f) * Da };
+}
+
+function argmaxQ(N: number, s: number, f: number, qs: number[]): FFPoint {
+  let best = binaryFreeFit(qs[0], N, s, f);
+  for (let i = 1; i < qs.length; i++) {
+    const r = binaryFreeFit(qs[i], N, s, f);
+    if (r.F > best.F) best = r;
+  }
+  return best;
+}
+
+function FreeFitnessSection() {
+  const theme = useHostTheme();
+  const palette = theme.chart.palette;
+  const [N, setN] = useCanvasState("ffN", 50);
+  const [s, setS] = useCanvasState("ffS", 0.1);
+  const [f, setF] = useCanvasState("ffF", 0.2);
+  const [nLoci, setNLoci] = useCanvasState("ffNLoci", 1);
+
+  const qs = useMemo(() => Array.from({ length: 199 }, (_, i) => 0.005 + (0.99 * i) / 198), []);
+
+  const rows = useMemo(() => qs.map((q) => binaryFreeFit(q, N, s, f)), [qs, N, s, f]);
+  const qStar = useMemo(() => rows.reduce((a, b) => (b.F > a.F ? b : a)), [rows]);
+  const entropy = -xlog2x(f) - xlog2x(1 - f);
+
+  // meta-Boltzmann over architectures: ψ(q) ∝ φ(q) e^{2N n F(q)}, φ uniform on the grid.
+  const psi = useMemo(() => {
+    const lp = rows.map((r) => 2 * N * nLoci * r.F);
+    const mx = Math.max(...lp);
+    const ex = lp.map((v) => Math.exp(v - mx));
+    const z = ex.reduce((a, b) => a + b, 0);
+    return ex.map((v) => v / z);
+  }, [rows, N, nLoci]);
+  const psiMean = useMemo(() => qs.reduce((a, q, i) => a + q * psi[i], 0), [qs, psi]);
+  const psiSd = useMemo(
+    () => Math.sqrt(qs.reduce((a, q, i) => a + (q - psiMean) * (q - psiMean) * psi[i], 0)),
+    [qs, psi, psiMean],
+  );
+
+  // q*(N): frequency-matching curve over a log-spaced range of N.
+  const qStarCurve = useMemo(() => {
+    const fineQ = Array.from({ length: 399 }, (_, i) => 0.0025 + (0.995 * i) / 398);
+    const Ns = Array.from({ length: 41 }, (_, i) => Math.pow(10, (4 * i) / 40));
+    return Ns.map((n) => ({ x: Math.log10(n), y: argmaxQ(n, s, f, fineQ).q }));
+  }, [s, f]);
+
+  // trade-off plot: parametric (D, ⟨w⟩) over q, with iso-free-fitness lines.
+  const slope = Math.LN2 / (2 * N); // ⟨w⟩ = F + (ln2/2N)·D_bits
+  const dRange: [number, number] = [Math.min(...rows.map((r) => r.D)), Math.max(...rows.map((r) => r.D))];
+  const fLevels = useMemo(() => {
+    const fmin = Math.min(...rows.map((r) => r.F));
+    const fmax = qStar.F;
+    return [fmax, fmax - (fmax - fmin) * 0.5, fmin].map((lv, i) => ({
+      name: `F = ${fmt(lv, 4)}`,
+      color: i === 0 ? palette.green : theme.stroke.secondary,
+      points: [
+        { x: dRange[0], y: lv + slope * dRange[0] },
+        { x: dRange[1], y: lv + slope * dRange[1] },
+      ],
+    }));
+  }, [rows, qStar, slope, dRange, palette, theme]);
+
+  const tradeoffSeries: LineSeries[] = [
+    { name: "landscape family (varying q)", color: palette.blue, points: rows.map((r) => ({ x: r.D, y: r.W })) },
+    ...fLevels,
+  ];
+
+  return (
+    <Stack gap={14}>
+      <Stack gap={4}>
+        <H2>Free fitness and the competition between neutral architectures</H2>
+        <Text tone="secondary">
+          A complementary score to efficiency. Free fitness F = ⟨w⟩ − D/2N = ln Z / 2N is the quantity evolution maximizes:
+          the balance between mean log-fitness ⟨w⟩ and the genetic information D that selection must impose. When a regulatory
+          parameter reshapes the neutral distribution, architectures themselves follow a Boltzmann law with free fitness in the
+          exponent, ψ(λ) ∝ φ(λ) e^(2N F(λ)) — so neutral architectures compete by free fitness, not by raw fitness.
+        </Text>
+        <Text size="small" tone="tertiary">
+          This panel reproduces the binary TF-binding model of Barton &amp; Tkačik (PNAS 2026): the regulatory parameter q is
+          the neutral fraction of sequence space that binds a TF; a fraction f of loci are selected to bind and 1−f to avoid,
+          with log-fitness penalty s per error. It uses the paper&apos;s discrete density-of-states Boltzmann in closed form,
+          kept separate from the Dirichlet solver used elsewhere on this page.
+        </Text>
+      </Stack>
+
+      <Card>
+        <CardHeader>Controls</CardHeader>
+        <CardBody>
+          <Grid columns={2} gap={16}>
+            <Slider label="population size N" value={N} min={1} max={2000} step={1} onChange={(v) => setN(Math.round(v))} display={`N = ${N}`} />
+            <Slider label="error penalty s (log-fitness per error)" value={s} min={0.001} max={0.5} step={0.001} onChange={setS} display={`s = ${fmt(s, 3)}`} />
+            <Slider label="fraction f of loci selected to bind" value={f} min={0.02} max={0.98} step={0.01} onChange={setF} display={`f = ${fmt(f, 2)}`} />
+            <Slider label="number of replicated target loci n" value={nLoci} min={1} max={2000} step={1} onChange={(v) => setNLoci(Math.round(v))} display={`n = ${nLoci}`} />
+          </Grid>
+        </CardBody>
+      </Card>
+
+      <Grid columns={3} gap={12}>
+        <Stat value={fmt(qStar.q, 4)} label="free-fitness optimum q* = argmax F(q)" tone="success" />
+        <Stat value={fmt(f, 2)} label="selection target f (frequency-matching value)" tone="info" />
+        <Stat value={`${fmt(qStar.D, 4)} bits`} label="information at the optimum D(q*)" />
+        <Stat value={fmt(qStar.F, 5)} label="free fitness at the optimum F(q*)" />
+        <Stat value={`${fmt(entropy, 4)} bits`} label="required-phenotype entropy H(f) = strong-selection D bound" />
+        <Stat value={`${fmt(psiMean, 3)} ± ${fmt(psiSd, 3)}`} label="⟨q⟩ ± sd under ψ(q) at the chosen N, n" />
+      </Grid>
+
+      <Card>
+        <CardHeader>A. Fitness–information trade-off (their Fig. 2F)</CardHeader>
+        <CardBody>
+          <MiniLines
+            title="Mean log-fitness versus genetic information as q varies"
+            xLabel="genetic information D per locus (bits)"
+            yLabel="mean log-fitness ⟨w⟩"
+            series={tradeoffSeries}
+            marker={{ x: qStar.D, y: qStar.W, color: palette.purple, label: `q* = ${fmt(qStar.q, 3)}` }}
+            caption="The blue curve sweeps q. Straight lines are constant free fitness F = ⟨w⟩ − D/2N (slope ln2/2N); the accessible frontier touches the highest reachable F. The marked point is the free-fitness optimum q*."
+          />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>B. The architecture competition ψ(q) ∝ φ(q) e^(2N n F(q))</CardHeader>
+        <CardBody>
+          <MiniLines
+            title="Equilibrium distribution over the regulatory parameter q"
+            xLabel="regulatory parameter q (neutral binding fraction)"
+            yLabel="ψ(q)"
+            series={[{ name: `N = ${N}, n = ${nLoci}`, color: palette.deepOrange, points: qs.map((q, i) => ({ x: q, y: psi[i] })) }]}
+            xRef={f}
+            marker={{ x: qStar.q, y: psi[rows.indexOf(qStar)] ?? 0, color: palette.purple, label: `q* = ${fmt(qStar.q, 3)}` }}
+            caption="φ(q) is uniform here. As N or the number of replicated loci n grows, e^(2N n F) overwhelms the neutral prior and ψ(q) concentrates on q*. The dashed vertical line marks the selection target f."
+          />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>C. Frequency matching: the optimum q*(N) (their Fig. 3A)</CardHeader>
+        <CardBody>
+          <MiniLines
+            title="Free-fitness optimum against population size"
+            xLabel="log₁₀ N"
+            yLabel="q*(N)"
+            series={[{ name: "q*(N)", color: palette.blue, points: qStarCurve }]}
+            yRef={f}
+            caption="At small N, selection within loci is ineffective (D ≈ 0) and q* is driven small, so even random sequences avoid binding (f < 0.5). As N grows, q* rises to the dashed line q* = f: the neutral architecture evolves to match the required phenotype frequency, with information D(q*) → H(f)."
+          />
+        </CardBody>
+      </Card>
+
+      <Callout tone="info" title="Free fitness is a different score from efficiency η">
+        <Text size="small">
+          η = D*/(N⟨C⟩*) measures how much information is maintained per unit of ongoing selective cost — a ratio. Free fitness
+          F = ⟨w⟩ − D/2N is the net adaptive value that selection actually maximizes, and it is the exponent that decides which
+          neutral architecture wins. They need not agree: the architecture with the highest free fitness is not in general the
+          one with the highest efficiency. A further caveat: ⟨w⟩ and F shift with the overall log-fitness scale, so only
+          comparisons at a fixed landscape scale (as here) are meaningful, whereas D* and η are scale-free.
+        </Text>
+      </Callout>
+
+      <Callout tone="warning" title="This frequency matching is a property of the discrete model">
+        <Text size="small">
+          Running the same q competition through the Dirichlet polygenic solver used elsewhere on this page does not reproduce
+          frequency matching: there the free-fitness optimum stays near q ≈ 0 rather than rising to f. The clean q* → f result
+          and the D(q*) → H(f) coding bound are specific to the paper&apos;s discrete per-genotype Boltzmann, which is why this
+          panel uses that closed form.
+        </Text>
+      </Callout>
+    </Stack>
+  );
+}
+
 export default function FitnessDistributionMaintenance() {
   const theme = useHostTheme();
 
@@ -2834,6 +3036,18 @@ export default function FitnessDistributionMaintenance() {
               label={optInfo && optInfo.idx.length > 1 ? "selected frequency of the tied optimal classes" : "selected frequency E_ψ*[Y_opt]"}
             />
             <Stat value={fmt((4 * N) / theta, 2)} label="weak-selection limit 4N/θ" />
+          </Grid>
+          <Grid columns={2} gap={12}>
+            <Stat
+              value={fmt(res.eLogW, 5)}
+              label="mean log-fitness ⟨w⟩ = E_ψ*[ln W], in the units of ln ω shown"
+              tone="info"
+            />
+            <Stat
+              value={fmt(res.logZ / (2 * N), 5)}
+              label="free fitness F = ln Z / 2N = ⟨w⟩ − D*·ln2 / 2N"
+              tone="success"
+            />
           </Grid>
           <Row gap={20} wrap>
             <Text size="small" tone="secondary">
@@ -3538,6 +3752,10 @@ export default function FitnessDistributionMaintenance() {
       {/* ---- skewness study ---- */}
       <Divider />
       <SkewnessSection />
+
+      {/* ---- free fitness and architecture competition ---- */}
+      <Divider />
+      <FreeFitnessSection />
 
       {/* ---- experiments ---- */}
       <Divider />

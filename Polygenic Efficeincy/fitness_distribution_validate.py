@@ -618,6 +618,63 @@ def test_skewness():
            f"D* {base['D']:.6f}; cost {base['C']:.6f}")
 
 
+def test_free_fitness(rng):
+    # 1) Dirichlet solver: free fitness identity F = logZ/2N = ⟨w⟩ − D*·ln2/2N.
+    cases = []
+    specs = []
+    for _ in range(8):
+        P = int(rng.integers(2, 8))
+        p = rng.random(P) + 0.05
+        p = (p / p.sum()).tolist()
+        lw = (rng.standard_normal(P) * rng.uniform(0.3, 2.0)).tolist()
+        N = int(rng.integers(5, 120))
+        theta = float(rng.uniform(0.5, 8))
+        specs.append((N,))
+        cases.append({"op": "solve", "p": p, "logOmega": lw, "N": N, "theta": theta})
+    res = run_js(cases)
+    worst_id = 0.0
+    worst_d = 0.0
+    for (N,), o in zip(specs, res):
+        F = o["logZ"] / (2 * N)
+        worst_id = max(worst_id, abs(F - (o["eLogW"] - o["D"] * math.log(2) / (2 * N))))
+        worst_d = max(worst_d, abs(o["D"] - (2 * N * o["eLogW"] - o["logZ"]) / math.log(2)))
+    record("free fitness F = logZ/2N = ⟨w⟩ − D*·ln2/2N and D* = (2N⟨w⟩ − logZ)/ln2 (Dirichlet solver)",
+           worst_id < 1e-9 and worst_d < 1e-9, f"8 cases, max |ΔF| = {worst_id:.1e}, max |ΔD| = {worst_d:.1e}")
+
+    # 2) discrete density-of-states binary model: q* → f and D(q*) → H(f) at strong selection.
+    def binary(N, s, f, qs):
+        e = math.exp(-2 * N * s)
+        F = np.empty(qs.size); D = np.empty(qs.size)
+        xlog2 = lambda x: x * np.log2(x) if x > 0 else 0.0
+        for i, q in enumerate(qs):
+            Zb = q + (1 - q) * e; pb0 = q / Zb; pb1 = (1 - q) * e / Zb
+            Db = xlog2(pb0) - pb0 * math.log2(q) + xlog2(pb1) - pb1 * math.log2(1 - q)
+            Za = q * e + (1 - q); pa0 = q * e / Za; pa1 = (1 - q) / Za
+            Da = xlog2(pa0) - pa0 * math.log2(q) + xlog2(pa1) - pa1 * math.log2(1 - q)
+            F[i] = (f * math.log(Zb) + (1 - f) * math.log(Za)) / (2 * N)
+            D[i] = f * Db + (1 - f) * Da
+        return F, D
+
+    qs = np.linspace(0.0005, 0.9995, 2000)
+    ok_fm = True
+    detail = []
+    for f in (0.1, 0.2, 0.35):
+        F, D = binary(3000, 0.1, f, qs)
+        k = int(np.argmax(F))
+        H = -f * math.log2(f) - (1 - f) * math.log2(1 - f)
+        ok_fm &= abs(qs[k] - f) < 2e-3 and abs(D[k] - H) < 5e-3
+        detail.append(f"f={f}: q*={qs[k]:.3f}, D(q*)={D[k]:.4f}, H={H:.4f}")
+    record("discrete architecture competition frequency-matches q* → f with D(q*) → H(f) at strong selection",
+           ok_fm, "; ".join(detail))
+
+    # mirror symmetry: swapping f ↔ 1−f reflects the optimum q* ↔ 1−q*.
+    F1, _ = binary(3000, 0.1, 0.25, qs)
+    F2, _ = binary(3000, 0.1, 0.75, qs)
+    q1 = qs[int(np.argmax(F1))]; q2 = qs[int(np.argmax(F2))]
+    record("architecture optimum reflects under f ↔ 1−f (q* ↔ 1−q*)", abs(q1 - (1 - q2)) < 2e-3,
+           f"f=0.25 → q*={q1:.3f}, f=0.75 → q*={q2:.3f}")
+
+
 def main():
     rng = Generator(PCG64(20261127))
     test_hamming()
@@ -631,6 +688,7 @@ def main():
     test_extremes()
     test_builders()
     test_skewness()
+    test_free_fitness(rng)
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n{len(RESULTS) - len(failed)} of {len(RESULTS)} checks passed")
     sys.exit(1 if failed else 0)

@@ -16,6 +16,8 @@ The comparisons already computed. One part varies the spread of the fitness valu
 
 The neutral weights $p_j$ and the fitness of each phenotype are chosen separately. Phenotype $j$ is the number of 1s. You can set the weights, the fitness values, and the population size, and read off $D^{\ast}$, the cost, and $\eta$. The defaults are $P = 33$, $N = 50$, $\theta = 4$.
 
+Canvas source (opens the file in git): **[`fitness-distribution-maintenance.canvas.tsx`](fitness-distribution-maintenance.canvas.tsx)**. The source also carries two sections that are not on the public site yet: the skewness study ("Skewness and maintenance efficiency") and the free-fitness competition between neutral architectures ("Free fitness and the competition between neutral architectures").
+
 **[Phenotype distribution as the number of loci grows](https://hilalifchitz.github.io/Info-Evo-GP-Maps/phenotype-vs-n.html)**
 
 The Hamming model. Neutral weights are binomial, fitness is stabilizing selection on the scaled number of 1s, and the plots follow both distributions as the number of loci grows.
