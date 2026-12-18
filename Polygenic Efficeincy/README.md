@@ -16,7 +16,11 @@ The comparisons already computed. One part varies the spread of the fitness valu
 
 The neutral weights $p_j$ and the fitness of each phenotype are chosen separately. Phenotype $j$ is the number of 1s. You can set the weights, the fitness values, and the population size, and read off $D^{\ast}$, the cost, and $\eta$. The defaults are $P = 33$, $N = 50$, $\theta = 4$.
 
-Canvas source (opens the file in git): **[`fitness-distribution-maintenance.canvas.tsx`](fitness-distribution-maintenance.canvas.tsx)**. The source also carries two sections that are not on the public site yet: the skewness study ("Skewness and maintenance efficiency") and the free-fitness competition between neutral architectures ("Free fitness and the competition between neutral architectures").
+Canvas source (opens the file in git): **[`fitness-distribution-maintenance.canvas.tsx`](fitness-distribution-maintenance.canvas.tsx)**. The free-fitness competition has its own interactive page (linked below); the skewness study ("Skewness and maintenance efficiency") lives only in this source for now.
+
+**[Free fitness and the competition between neutral architectures](https://hilalifchitz.github.io/Info-Evo-GP-Maps/free-fitness.html)**
+
+Free fitness $F = \langle w\rangle - D/2N = \ln Z / 2N$ is the score selection maximizes. This page reproduces the binary TF-binding model of Barton & Tkačik (PNAS 2026): the regulatory parameter $q$ is the neutral fraction of sequence space that binds a TF, a fraction $f$ of loci are selected to bind, and each error costs $s$. Move $N$, $s$, $f$, and the number of replicated loci $n$ to watch the fitness–information trade-off, the Boltzmann competition $\psi(q)$, and frequency matching $q^{\ast}\to f$.
 
 **[Phenotype distribution as the number of loci grows](https://hilalifchitz.github.io/Info-Evo-GP-Maps/phenotype-vs-n.html)**
 

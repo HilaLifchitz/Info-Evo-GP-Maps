@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Free fitness and the competition between neutral architectures</title>
+<style>
+  body { margin: 0; background: #f7f6f3; color: #1c1b19; font: 16px/1.5 Georgia, serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 32px 18px 72px; }
+  h1 { font-size: 28px; font-weight: 500; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 20px; font-weight: 500; margin: 28px 0 6px; }
+  .muted { color: #5c5852; }
+  .small { font: 14px/1.4 system-ui, sans-serif; color: #5c5852; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
+  .box { background: #fff; border: 1px solid #e4e0d8; padding: 12px; }
+  label { display: flex; justify-content: space-between; font: 13px system-ui, sans-serif; color: #5c5852; margin-top: 8px; }
+  input[type=range] { width: 100%; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+  .stat { background: #fff; border: 1px solid #e4e0d8; padding: 10px 12px; }
+  .stat b { display: block; font-size: 20px; font-weight: 500; }
+  .stat span { font: 12px/1.3 system-ui, sans-serif; color: #5c5852; }
+  svg { width: 100%; height: auto; background: #fff; border: 1px solid #e4e0d8; }
+  .note { background: #fff; border: 1px solid #e4e0d8; padding: 12px; margin-top: 12px; }
+  @media (max-width: 720px) { .controls, .stats { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Free fitness and the competition between neutral architectures</h1>
+  <p class="muted">Free fitness F = &#10216;w&#10217; &minus; D/2N = ln Z / 2N is the quantity evolution maximizes: the balance between
+  mean log-fitness &#10216;w&#10217; and the genetic information D that selection must impose. When a regulatory parameter reshapes the
+  neutral distribution, architectures follow a Boltzmann law with free fitness in the exponent, &#968;(q) &#8733; &#966;(q) e^(2N n F(q)),
+  so neutral architectures compete by free fitness, not by raw fitness.</p>
+  <p class="small">This reproduces the binary TF-binding model of Barton &amp; Tka&#269;ik (PNAS 2026): the regulatory parameter q is
+  the neutral fraction of sequence space that binds a TF; a fraction f of loci are selected to bind and 1&minus;f to avoid, with
+  log-fitness penalty s per error. It is the paper&apos;s discrete density-of-states Boltzmann in closed form.</p>
+
+  <div class="controls">
+    <div class="box">
+      <label>population size N <b id="Nlab"></b></label>
+      <input id="N" type="range" min="1" max="2000" step="1" value="50" />
+      <label>error penalty s (log-fitness per error) <b id="slab"></b></label>
+      <input id="s" type="range" min="0.001" max="0.5" step="0.001" value="0.1" />
+    </div>
+    <div class="box">
+      <label>fraction f of loci selected to bind <b id="flab"></b></label>
+      <input id="f" type="range" min="0.02" max="0.98" step="0.01" value="0.2" />
+      <label>number of replicated target loci n <b id="nlab"></b></label>
+      <input id="n" type="range" min="1" max="2000" step="1" value="1" />
+    </div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <h2>A. Fitness&ndash;information trade-off (their Fig. 2F)</h2>
+  <svg id="plotA" viewBox="0 0 860 300"></svg>
+  <p class="small">The blue curve sweeps q. Straight grey lines are constant free fitness F = &#10216;w&#10217; &minus; D/2N (slope ln2/2N);
+  the accessible frontier touches the highest reachable F. The circle is the free-fitness optimum q*.</p>
+
+  <h2>B. The architecture competition &#968;(q) &#8733; &#966;(q) e^(2N n F(q))</h2>
+  <svg id="plotB" viewBox="0 0 860 300"></svg>
+  <p class="small">&#966;(q) is uniform here. As N or the number of replicated loci n grows, e^(2N n F) overwhelms the neutral prior and
+  &#968;(q) concentrates on q*. The dashed vertical line marks the selection target f.</p>
+
+  <h2>C. Frequency matching: the optimum q*(N) (their Fig. 3A)</h2>
+  <svg id="plotC" viewBox="0 0 860 300"></svg>
+  <p class="small">At small N, selection within loci is ineffective (D &#8776; 0) and q* is driven small, so even random sequences avoid
+  binding (f &lt; 0.5). As N grows, q* rises to the dashed line q* = f: the neutral architecture evolves to match the required
+  phenotype frequency, with information D(q*) &#8594; H(f).</p>
+
+  <div class="note">
+    <p class="small"><b>Free fitness is a different score from efficiency &#951;.</b> &#951; = D*/(N&#10216;C&#10217;*) measures how much
+    information is maintained per unit of ongoing selective cost &mdash; a ratio. Free fitness F is the net adaptive value selection
+    maximizes, and the exponent that decides which neutral architecture wins. They need not agree. Also, &#10216;w&#10217; and F shift
+    with the overall log-fitness scale, so only comparisons at a fixed scale are meaningful, whereas D* and &#951; are scale-free.</p>
+    <p class="small"><b>This frequency matching is a property of the discrete model.</b> Running the same q competition through the
+    Dirichlet polygenic solver used on the other pages does not reproduce it: there the optimum stays near q &#8776; 0 rather than
+    rising to f. The clean q* &#8594; f result and the D(q*) &#8594; H(f) coding bound are specific to the discrete per-genotype Boltzmann.</p>
+  </div>
+</main>
+<script>
+const ns = "http://www.w3.org/2000/svg";
+function xlog2x(x) { return x > 0 ? x * Math.log2(x) : 0; }
+
+function binaryFF(q, N, s, f) {
+  const e = Math.exp(-2 * N * s);
+  const Zb = q + (1 - q) * e, pb0 = q / Zb, pb1 = (1 - q) * e / Zb;
+  const Wb = -s * pb1;
+  const Db = xlog2x(pb0) - pb0 * Math.log2(q) + xlog2x(pb1) - pb1 * Math.log2(1 - q);
+  const Fb = Math.log(Zb) / (2 * N);
+  const Za = q * e + (1 - q), pa0 = q * e / Za, pa1 = (1 - q) / Za;
+  const Wa = -s * pa0;
+  const Da = xlog2x(pa0) - pa0 * Math.log2(q) + xlog2x(pa1) - pa1 * Math.log2(1 - q);
+  const Fa = Math.log(Za) / (2 * N);
+  return { q, F: f * Fb + (1 - f) * Fa, W: f * Wb + (1 - f) * Wa, D: f * Db + (1 - f) * Da };
+}
+function argmaxQ(N, s, f, qs) {
+  let best = binaryFF(qs[0], N, s, f);
+  for (let i = 1; i < qs.length; i++) { const r = binaryFF(qs[i], N, s, f); if (r.F > best.F) best = r; }
+  return best;
+}
+function fmt(x, d) { return Number.isFinite(x) ? x.toFixed(d) : "\u2014"; }
+
+// Generic line plot with arbitrary x/y domains, optional reference lines and a marker.
+function plot(id, series, opts) {
+  const svg = document.getElementById(id); svg.innerHTML = "";
+  const W = 860, H = 300, L = 60, R = 16, T = 14, B = 42, iw = W - L - R, ih = H - T - B;
+  const add = (name, attrs, text) => { const e = document.createElementNS(ns, name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  const all = series.flatMap(sr => sr.pts);
+  let xmin = Math.min(...all.map(p => p[0])), xmax = Math.max(...all.map(p => p[0]));
+  let ymin = Math.min(...all.map(p => p[1])), ymax = Math.max(...all.map(p => p[1]));
+  if (opts.yref != null) { ymin = Math.min(ymin, opts.yref); ymax = Math.max(ymax, opts.yref); }
+  if (opts.marker) { xmin = Math.min(xmin, opts.marker[0]); xmax = Math.max(xmax, opts.marker[0]); ymin = Math.min(ymin, opts.marker[1]); ymax = Math.max(ymax, opts.marker[1]); }
+  const pad = 0.08 * ((ymax - ymin) || Math.abs(ymax) || 1); ymin -= pad; ymax += pad;
+  if (xmax === xmin) xmax = xmin + 1;
+  const x = v => L + (v - xmin) / (xmax - xmin) * iw;
+  const y = v => T + (ymax - v) / (ymax - ymin) * ih;
+  for (const yt of [ymin, (ymin + ymax) / 2, ymax]) {
+    add("line", { x1: L, x2: L + iw, y1: y(yt), y2: y(yt), stroke: "#e4e0d8" });
+    add("text", { x: L - 6, y: y(yt) + 4, "text-anchor": "end", fill: "#6e6a64", "font-size": "11" }, fmt(yt, 3));
+  }
+  for (const xt of [xmin, (xmin + xmax) / 2, xmax])
+    add("text", { x: x(xt), y: T + ih + 16, "text-anchor": "middle", fill: "#6e6a64", "font-size": "11" }, fmt(xt, 2));
+  if (opts.yref != null) add("line", { x1: L, x2: L + iw, y1: y(opts.yref), y2: y(opts.yref), stroke: "#b04a3a", "stroke-dasharray": "4 4" });
+  if (opts.xref != null && opts.xref >= xmin && opts.xref <= xmax) add("line", { x1: x(opts.xref), x2: x(opts.xref), y1: T, y2: T + ih, stroke: "#b04a3a", "stroke-dasharray": "4 4" });
+  for (const sr of series) {
+    let d = ""; sr.pts.forEach((p, i) => { d += (i ? "L" : "M") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1) + " "; });
+    add("path", { d, fill: "none", stroke: sr.color, "stroke-width": sr.width || 2, "stroke-dasharray": sr.dash || "" });
+  }
+  if (opts.marker) add("circle", { cx: x(opts.marker[0]), cy: y(opts.marker[1]), r: 5, fill: "#6a4ea6", stroke: "#fff", "stroke-width": 1.5 });
+  add("text", { x: L + iw / 2, y: H - 6, "text-anchor": "middle", fill: "#5c5852", "font-size": "11" }, opts.xlab);
+  const yl = add("text", { x: 14, y: T + ih / 2, "text-anchor": "middle", fill: "#5c5852", "font-size": "11", transform: `rotate(-90 14 ${T + ih / 2})` }, opts.ylab);
+  return yl;
+}
+
+function draw() {
+  const N = Number(document.getElementById("N").value);
+  const s = Number(document.getElementById("s").value);
+  const f = Number(document.getElementById("f").value);
+  const n = Number(document.getElementById("n").value);
+  document.getElementById("Nlab").textContent = N;
+  document.getElementById("slab").textContent = s.toFixed(3);
+  document.getElementById("flab").textContent = f.toFixed(2);
+  document.getElementById("nlab").textContent = n;
+
+  const qs = Array.from({ length: 199 }, (_, i) => 0.005 + 0.99 * i / 198);
+  const rows = qs.map(q => binaryFF(q, N, s, f));
+  const qStar = rows.reduce((a, b) => b.F > a.F ? b : a);
+  const entropy = -xlog2x(f) - xlog2x(1 - f);
+
+  const lp = rows.map(r => 2 * N * n * r.F);
+  const mx = Math.max(...lp);
+  const ex = lp.map(v => Math.exp(v - mx));
+  const z = ex.reduce((a, b) => a + b, 0);
+  const psi = ex.map(v => v / z);
+  const psiMean = qs.reduce((a, q, i) => a + q * psi[i], 0);
+  const psiSd = Math.sqrt(qs.reduce((a, q, i) => a + (q - psiMean) * (q - psiMean) * psi[i], 0));
+
+  document.getElementById("stats").innerHTML = [
+    [fmt(qStar.q, 4), "free-fitness optimum q*"],
+    [fmt(f, 2), "selection target f"],
+    [fmt(qStar.D, 4) + " bits", "information D(q*)"],
+    [fmt(qStar.F, 5), "free fitness F(q*)"],
+    [fmt(entropy, 4) + " bits", "entropy H(f) = strong-selection D bound"],
+    [fmt(psiMean, 3) + " \u00b1 " + fmt(psiSd, 3), "\u27e8q\u27e9 \u00b1 sd under \u03c8(q)"],
+  ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  // A. trade-off: parametric (D, <w>) over q, with iso-free-fitness lines.
+  const slope = Math.LN2 / (2 * N);
+  const Ds = rows.map(r => r.D), Dmin = Math.min(...Ds), Dmax = Math.max(...Ds);
+  const Fmin = Math.min(...rows.map(r => r.F)), Fmax = qStar.F;
+  const isoSeries = [Fmax, (Fmax + Fmin) / 2, Fmin].map(lv => ({
+    pts: [[Dmin, lv + slope * Dmin], [Dmax, lv + slope * Dmax]], color: "#b8b2a6", width: 1, dash: "4 4",
+  }));
+  plot("plotA", [{ pts: rows.map(r => [r.D, r.W]), color: "#1f4e79", width: 2 }, ...isoSeries],
+    { xlab: "genetic information D per locus (bits)", ylab: "mean log-fitness \u27e8w\u27e9", marker: [qStar.D, qStar.W] });
+
+  // B. psi(q)
+  plot("plotB", [{ pts: qs.map((q, i) => [q, psi[i]]), color: "#c05a2a", width: 2 }],
+    { xlab: "regulatory parameter q (neutral binding fraction)", ylab: "\u03c8(q)", xref: f, marker: [qStar.q, psi[rows.indexOf(qStar)]] });
+
+  // C. q*(N)
+  const fineQ = Array.from({ length: 399 }, (_, i) => 0.0025 + 0.995 * i / 398);
+  const Ns = Array.from({ length: 41 }, (_, i) => Math.pow(10, 4 * i / 40));
+  const curve = Ns.map(nn => [Math.log10(nn), argmaxQ(nn, s, f, fineQ).q]);
+  plot("plotC", [{ pts: curve, color: "#1f4e79", width: 2 }],
+    { xlab: "log\u2081\u2080 N", ylab: "q*(N)", yref: f });
+}
+["N", "s", "f", "n"].forEach(id => document.getElementById(id).oninput = draw);
+draw();
+</script>
+</body>
+</html>
