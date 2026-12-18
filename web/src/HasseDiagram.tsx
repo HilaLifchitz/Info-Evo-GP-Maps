@@ -1,14 +1,19 @@
 import { useMemo } from "react";
 import {
   SVG_W,
+  betaPdf,
   bitstring,
   fitnessFill,
   fitnessW,
   kLabelStep,
+  layerTrait,
   layoutHasse,
   luminance,
   traitFill,
+  traitWindow,
   type ColorBy,
+  type NeutralBetaRow,
+  type TraitScale,
 } from "./model";
 
 const stroke = {
@@ -25,11 +30,13 @@ export function HasseDiagram({
   colorBy = "trait",
   vs = 0.0625,
   zStar = 0.5,
+  traitScale = "mean",
 }: {
   n: number;
   colorBy?: ColorBy;
   vs?: number;
   zStar?: number;
+  traitScale?: TraitScale;
 }) {
   const layout = useMemo(() => layoutHasse(n), [n]);
   const showLabels = n <= 4;
@@ -39,6 +46,15 @@ export function HasseDiagram({
   const showK = (k: number) => k === 0 || k === n || k % labelEvery === 0;
   const kTicks: number[] = [];
   for (let k = 0; k <= n; k++) if (showK(k)) kTicks.push(k);
+  const kStar = traitScale === "sqrt" ? 0.5 * n + zStar * Math.sqrt(n) : zStar * n;
+  const xStarLine = layout.left + Math.min(n, Math.max(0, kStar)) * layout.colGap;
+  const fmtLayerZ = (k: number) => {
+    if (traitScale === "sqrt") {
+      const zv = layerTrait(k, n, "sqrt");
+      return Math.abs(zv) < 1e-9 ? "0" : (zv > 0 ? `+${zv.toFixed(2)}` : zv.toFixed(2));
+    }
+    return k === 0 ? "0" : k === n ? "1" : `${k}/${n}`;
+  };
 
   return (
     <svg
@@ -87,7 +103,7 @@ export function HasseDiagram({
                 fill={text.secondary}
                 fontFamily="inherit"
               >
-                z = {k === 0 ? "0" : k === n ? "1" : `${k}/${n}`}
+                z = {fmtLayerZ(k)}
               </text>
             ) : null}
           </g>
@@ -127,9 +143,9 @@ export function HasseDiagram({
 
       {colorBy === "fitness" ? (
         <line
-          x1={layout.left + zStar * n * layout.colGap}
+          x1={xStarLine}
           y1={layout.top}
-          x2={layout.left + zStar * n * layout.colGap}
+          x2={xStarLine}
           y2={layout.top + layout.plotH}
           stroke={stroke.primary}
           strokeWidth={1.1}
@@ -140,9 +156,10 @@ export function HasseDiagram({
 
       {layout.mode === "layers" && layout.bars
         ? layout.bars.map((bar) => {
-            const z = bar.k / n;
+            const z01 = bar.k / n;
+            const z = layerTrait(bar.k, n, traitScale);
             const w = fitnessW(z, vs, zStar);
-            const fill = colorBy === "fitness" ? fitnessFill(w) : traitFill(z);
+            const fill = colorBy === "fitness" ? fitnessFill(w) : traitFill(z01);
             return (
               <rect
                 key={`bar-${bar.k}`}
@@ -158,15 +175,16 @@ export function HasseDiagram({
             );
           })
         : Array.from(layout.pos.entries()).map(([g, p]) => {
-            const z = p.k / n;
+            const z01 = p.k / n;
+            const z = layerTrait(p.k, n, traitScale);
             const w = fitnessW(z, vs, zStar);
-            const fill = colorBy === "fitness" ? fitnessFill(w) : traitFill(z);
+            const fill = colorBy === "fitness" ? fitnessFill(w) : traitFill(z01);
             const labelFill =
               colorBy === "fitness"
                 ? luminance(fill) > 140
                   ? "black"
                   : "white"
-                : z > 0.55
+                : z01 > 0.55
                   ? "white"
                   : "black";
             return (
@@ -209,12 +227,12 @@ export function HasseDiagram({
   );
 }
 
-export function ColorBar() {
+export function ColorBar({ traitScale = "mean" }: { traitScale?: TraitScale }) {
   const steps = 48;
   const w = 160;
   const h = 10;
   return (
-    <svg width={w + 36} height={28} aria-label="Trait color scale from 0 to 1">
+    <svg width={w + 48} height={28} aria-label="Trait color scale">
       {Array.from({ length: steps }, (_, i) => (
         <rect
           key={i}
@@ -226,10 +244,10 @@ export function ColorBar() {
         />
       ))}
       <text x={0} y={7} fontSize={9} fill={text.secondary} fontFamily="inherit">
-        z = 0
+        {traitScale === "sqrt" ? "z = −√n/2" : "z = 0"}
       </text>
       <text x={w} y={7} fontSize={9} fill={text.secondary} fontFamily="inherit" textAnchor="end">
-        z = 1
+        {traitScale === "sqrt" ? "z = +√n/2" : "z = 1"}
       </text>
     </svg>
   );
@@ -261,7 +279,15 @@ export function FitnessColorBar() {
   );
 }
 
-export function FitnessProfile({ vs, zStar }: { vs: number; zStar: number }) {
+export function FitnessProfile({
+  vs,
+  zStar,
+  traitScale = "mean",
+}: {
+  vs: number;
+  zStar: number;
+  traitScale?: TraitScale;
+}) {
   const Wsvg = 720;
   const H = 78;
   const left = 40;
@@ -270,16 +296,20 @@ export function FitnessProfile({ vs, zStar }: { vs: number; zStar: number }) {
   const bottom = 22;
   const innerW = Wsvg - left - right;
   const innerH = H - top - bottom;
+  const { zMin, zMax } = traitWindow(traitScale);
+  const span = zMax - zMin;
   const nPts = 96;
   const pts: string[] = [];
   for (let i = 0; i <= nPts; i++) {
-    const z = i / nPts;
+    const u = i / nPts;
+    const z = zMin + u * span;
     const w = fitnessW(z, vs, zStar);
-    const x = left + z * innerW;
+    const x = left + u * innerW;
     const y = top + (1 - w) * innerH;
     pts.push(`${x},${y}`);
   }
-  const xStar = left + zStar * innerW;
+  const uStar = Math.min(1, Math.max(0, (zStar - zMin) / span));
+  const xStar = left + uStar * innerW;
   return (
     <svg
       width="100%"
@@ -314,10 +344,10 @@ export function FitnessProfile({ vs, zStar }: { vs: number; zStar: number }) {
         z* = {zStar.toFixed(2)}
       </text>
       <text x={left} y={H - 2} fontSize={9} fill={text.tertiary} fontFamily="inherit">
-        z = 0
+        z = {zMin}
       </text>
       <text x={left + innerW} y={H - 2} textAnchor="end" fontSize={9} fill={text.tertiary} fontFamily="inherit">
-        z = 1
+        z = {zMax > 0 && zMin < 0 ? `+${zMax}` : zMax}
       </text>
     </svg>
   );
@@ -344,20 +374,24 @@ function binTrait(
   phiZ: number[],
   psiZ: number[],
   maxBins: number,
-): { z: number[]; phi: number[]; psi: number[] } {
+  traitScale: TraitScale = "mean",
+): { u: number[]; phi: number[]; psi: number[] } {
   const m = n + 1;
+  const { zMin, zMax } = traitWindow(traitScale);
+  const span = zMax - zMin;
+  const toU = (k: number) => (layerTrait(k, n, traitScale) - zMin) / span;
   if (m <= maxBins) {
-    const z = new Array<number>(m);
+    const u = new Array<number>(m);
     const phi = new Array<number>(m);
     const psi = new Array<number>(m);
     for (let k = 0; k < m; k++) {
-      z[k] = k / n;
+      u[k] = toU(k);
       phi[k] = phiZ[k] * n;
       psi[k] = psiZ[k] * n;
     }
-    return { z, phi, psi };
+    return { u, phi, psi };
   }
-  const z: number[] = [];
+  const u: number[] = [];
   const phi: number[] = [];
   const psi: number[] = [];
   for (let i = 0; i < maxBins; i++) {
@@ -371,15 +405,16 @@ function binTrait(
       p += phiZ[k];
       q += psiZ[k];
     }
-    z.push((k0 + k1 - 1) / (2 * n));
+    const kMid = 0.5 * (k0 + k1 - 1);
+    u.push(toU(kMid));
     phi.push((p * n) / dk);
     psi.push((q * n) / dk);
   }
-  return { z, phi, psi };
+  return { u, phi, psi };
 }
 
 function polylinePts(
-  z: number[],
+  u: number[],
   y: number[],
   left: number,
   top: number,
@@ -388,8 +423,9 @@ function polylinePts(
   ymax: number,
 ): string {
   const pts: string[] = [];
-  for (let i = 0; i < z.length; i++) {
-    const x = left + z[i] * innerW;
+  for (let i = 0; i < u.length; i++) {
+    const uc = Math.min(1, Math.max(0, u[i]));
+    const x = left + uc * innerW;
     const yy = top + (1 - y[i] / ymax) * innerH;
     pts.push(`${x},${yy}`);
   }
@@ -401,13 +437,17 @@ export function TraitDistPlot({
   zStar,
   phiZ,
   psiZ,
+  traitScale = "mean",
 }: {
   n: number;
   zStar: number;
   phiZ: number[];
   psiZ: number[];
+  traitScale?: TraitScale;
 }) {
-  const bins = binTrait(n, phiZ, psiZ, 64);
+  const { zMin, zMax } = traitWindow(traitScale);
+  const span = zMax - zMin;
+  const bins = binTrait(n, phiZ, psiZ, 64, traitScale);
   const phiPeak = peakOf(phiZ);
   const psiPeak = peakOf(psiZ);
   const phiShape = scaleToPeak(bins.phi, peakOf(bins.phi));
@@ -420,11 +460,14 @@ export function TraitDistPlot({
   const bottom = 28;
   const innerW = Wsvg - left - right;
   const innerH = H - top - bottom;
-  const xStar = left + zStar * innerW;
-  const phiPts = polylinePts(bins.z, phiShape, left, top, innerW, innerH, 1);
-  const psiPts = polylinePts(bins.z, psiShape, left, top, innerW, innerH, 1);
-  const phiFill = `${left},${top + innerH} ${phiPts} ${left + innerW},${top + innerH}`;
-  const psiFill = `${left},${top + innerH} ${psiPts} ${left + innerW},${top + innerH}`;
+  const uStar = Math.min(1, Math.max(0, (zStar - zMin) / span));
+  const xStar = left + uStar * innerW;
+  const phiPts = polylinePts(bins.u, phiShape, left, top, innerW, innerH, 1);
+  const psiPts = polylinePts(bins.u, psiShape, left, top, innerW, innerH, 1);
+  const u0 = Math.min(1, Math.max(0, bins.u[0] ?? 0));
+  const uEnd = Math.min(1, Math.max(0, bins.u[bins.u.length - 1] ?? 1));
+  const phiFill = `${left + u0 * innerW},${top + innerH} ${phiPts} ${left + uEnd * innerW},${top + innerH}`;
+  const psiFill = `${left + u0 * innerW},${top + innerH} ${psiPts} ${left + uEnd * innerW},${top + innerH}`;
   return (
     <svg
       width="100%"
@@ -513,11 +556,163 @@ export function TraitDistPlot({
         z* = {zStar.toFixed(2)}
       </text>
       <text x={left} y={H - 2} fontSize={9} fill={text.tertiary} fontFamily="inherit">
-        z = 0
+        z = {zMin}
       </text>
       <text x={left + innerW} y={H - 2} textAnchor="end" fontSize={9} fill={text.tertiary} fontFamily="inherit">
-        z = 1
+        z = {zMax > 0 && zMin < 0 ? `+${zMax}` : zMax}
       </text>
+    </svg>
+  );
+}
+
+const BETA_COLORS = [
+  "#94a3b8",
+  "#64748b",
+  "#0284c7",
+  "#2563eb",
+  "#7c3aed",
+  "#db2777",
+];
+
+export function NeutralBetaMarginalsPlot({
+  rows,
+  limitRow,
+  aLo,
+  bHi,
+}: {
+  rows: NeutralBetaRow[];
+  limitRow: NeutralBetaRow;
+  aLo: number;
+  bHi: number;
+}) {
+  const Wsvg = 720;
+  const H = 195;
+  const left = 44;
+  const right = 18;
+  const top = 28;
+  const bottom = 30;
+  const innerW = Wsvg - left - right;
+  const innerH = H - top - bottom;
+
+  const nGrid = 120;
+  const xs: number[] = [];
+  for (let i = 1; i < nGrid; i++) xs.push(i / nGrid);
+
+  const allRows = [...rows, limitRow];
+  const curves = allRows.map((r) => xs.map((x) => betaPdf(x, r.aBeta, r.bBeta)));
+  let yMax = 0.5;
+  for (const c of curves) {
+    for (const v of c) {
+      if (Number.isFinite(v) && v > yMax) yMax = v;
+    }
+  }
+  yMax = Math.min(yMax * 1.08, 12);
+
+  const toPolyline = (vals: number[]) =>
+    vals
+      .map((v, idx) => {
+        const x = left + xs[idx] * innerW;
+        const yc = Math.min(yMax, Math.max(0, v));
+        const y = top + (1 - yc / yMax) * innerH;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+
+  const xMeanInf = left + limitRow.mean * innerW;
+
+  return (
+    <svg
+      width="100%"
+      viewBox={`0 0 ${Wsvg} ${H}`}
+      role="img"
+      aria-label={`Neutral Beta marginal densities of phenotype-interval frequency X_n([${aLo}, ${bHi}]) across n`}
+    >
+      <text x={left} y={14} fontSize={11} fill={text.secondary} fontFamily="inherit">
+        {`Neutral Beta density of interval mass X_n([${aLo >= 0 ? "+" : ""}${aLo.toFixed(2)}, ${bHi >= 0 ? "+" : ""}${bHi.toFixed(2)}]) ~ Beta(α₀(n)·p_n(A), α₀(n)·(1−p_n(A)))`}
+      </text>
+      {rows.map((r, idx) => (
+        <polyline
+          key={String(r.n)}
+          points={toPolyline(curves[idx])}
+          fill="none"
+          stroke={BETA_COLORS[idx % BETA_COLORS.length]}
+          strokeWidth={r.n === 256 ? 2 : 1.35}
+          opacity={0.85}
+        />
+      ))}
+      <polyline
+        points={toPolyline(curves[curves.length - 1])}
+        fill="none"
+        stroke="var(--fg)"
+        strokeWidth={2.2}
+        strokeDasharray="5 3"
+      />
+      <line
+        x1={xMeanInf}
+        y1={top}
+        x2={xMeanInf}
+        y2={top + innerH}
+        stroke={stroke.primary}
+        strokeWidth={1}
+        strokeDasharray="3 3"
+        opacity={0.65}
+      />
+      <line x1={left} y1={top} x2={left} y2={top + innerH} stroke={stroke.tertiary} strokeWidth={0.8} />
+      <line
+        x1={left}
+        y1={top + innerH}
+        x2={left + innerW}
+        y2={top + innerH}
+        stroke={stroke.tertiary}
+        strokeWidth={0.8}
+      />
+      <text
+        x={xMeanInf}
+        y={top + innerH + 14}
+        textAnchor="middle"
+        fontSize={10}
+        fill={text.secondary}
+        fontFamily="inherit"
+      >
+        {`p_∞(A) = ${limitRow.mean.toFixed(3)}`}
+      </text>
+      <text x={left} y={H - 3} fontSize={9} fill={text.tertiary} fontFamily="inherit">
+        X(A) = 0
+      </text>
+      <text x={left + innerW} y={H - 3} textAnchor="end" fontSize={9} fill={text.tertiary} fontFamily="inherit">
+        X(A) = 1
+      </text>
+      <g transform={`translate(${left + innerW - 310}, ${top + 8})`}>
+        {rows.map((r, idx) => (
+          <g key={String(r.n)} transform={`translate(${idx * 44}, 0)`}>
+            <line
+              x1={0}
+              y1={0}
+              x2={14}
+              y2={0}
+              stroke={BETA_COLORS[idx % BETA_COLORS.length]}
+              strokeWidth={2}
+            />
+            <text x={17} y={3} fontSize={9} fill={text.secondary} fontFamily="inherit">
+              {`n=${r.n}`}
+            </text>
+          </g>
+        ))}
+        <g transform={`translate(${rows.length * 44}, 0)`}>
+          <line
+            x1={0}
+            y1={0}
+            x2={14}
+            y2={0}
+            stroke="var(--fg)"
+            strokeWidth={2.2}
+            strokeDasharray="3 2"
+          />
+          <text x={17} y={3} fontSize={9} fill={text.secondary} fontFamily="inherit">
+            n→∞
+          </text>
+        </g>
+      </g>
     </svg>
   );
 }

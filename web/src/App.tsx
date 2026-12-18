@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { ColorBar, FitnessColorBar, FitnessProfile, HasseDiagram, TraitDistPlot } from "./HasseDiagram";
+import {
+  ColorBar,
+  FitnessColorBar,
+  FitnessProfile,
+  HasseDiagram,
+  NeutralBetaMarginalsPlot,
+  TraitDistPlot,
+} from "./HasseDiagram";
 import {
   ALPHA0_DEFAULT,
   ALPHA0_JUMPS,
@@ -25,13 +32,13 @@ import {
   alphaToSlider,
   binomial,
   boltzmannMaint,
-  clamp01,
   clampAlpha,
   clampAlpha0,
   clampN,
   clampNpop,
   clampSimpson,
   clampVs,
+  clampZStar,
   demoMatches,
   expectedSimpson,
   fitnessW,
@@ -43,6 +50,8 @@ import {
   impliedAlpha0,
   logAlphaFromAlpha0,
   nToSlider,
+  neutralBetaMarginalLimit,
+  neutralBetaMarginalRow,
   sFromVs,
   simpsonFloor,
   simpsonToSlider,
@@ -51,8 +60,11 @@ import {
   sliderToN,
   sliderToSimpson,
   sliderToVs,
+  traitWindow,
   vsToSlider,
   type BoltzResult,
+  type NeutralBetaRow,
+  type TraitScale,
 } from "./model";
 import {
   Callout,
@@ -133,6 +145,54 @@ function ArmRange({
   );
 }
 
+function TraitScaleLever({
+  traitScale,
+  onSwitch,
+  armed,
+  setArmed,
+}: {
+  traitScale: TraitScale;
+  onSwitch: (next: TraitScale) => void;
+  armed: string;
+  setArmed: (id: string) => void;
+}) {
+  return (
+    <Row gap={10} wrap>
+      <span className="label">trait zₙ(g)</span>
+      <ArmRange
+        id="traitScale"
+        armed={armed}
+        setArmed={setArmed}
+        min={0}
+        max={1}
+        step={1}
+        value={traitScale === "sqrt" ? 1 : 0}
+        onChange={(v) => onSwitch(v >= 0.5 ? "sqrt" : "mean")}
+        label="Trait encoding lever: 0 for k/n, 1 for (k-n/2)/sqrt(n)"
+        width={68}
+      />
+      <Pill
+        active={traitScale === "mean"}
+        onClick={() => {
+          onSwitch("mean");
+          setArmed("traitScale");
+        }}
+      >
+        {"1/n : zₙ(g) = k/n  on [0, 1]"}
+      </Pill>
+      <Pill
+        active={traitScale === "sqrt"}
+        onClick={() => {
+          onSwitch("sqrt");
+          setArmed("traitScale");
+        }}
+      >
+        {"1/√n : zₙ(g) = (k − n/2)/√n  (variance-normalized)"}
+      </Pill>
+    </Row>
+  );
+}
+
 function BoltzmannReadout({ boltz }: { boltz: BoltzResult }) {
   return (
     <Stack gap={10}>
@@ -158,6 +218,7 @@ function BoltzmannReadout({ boltz }: { boltz: BoltzResult }) {
 export default function App() {
   const [n, setN] = useState(4);
   const [vsRaw, setVs] = useState(VS_DEFAULT);
+  const [traitScale, setTraitScale] = useState<TraitScale>("mean");
   const [zStar, setZStar] = useState(0.5);
   const [npopRaw, setNpop] = useState(NPOP_DEFAULT);
   const [alphaRaw, setAlpha] = useState(ALPHA_DEFAULT);
@@ -165,9 +226,21 @@ export default function App() {
   const [simpsonRaw, setSimpson] = useState(SIMPSON_DEFAULT);
   const [lever, setLever] = useState("n");
   const [demoId, setDemoId] = useState("default-c");
+  const [betaIntervalIdx, setBetaIntervalIdx] = useState(0);
+  const [betaCellCont, setBetaCellCont] = useState(true);
   const nn = clampN(n);
   const vs = clampVs(vsRaw);
-  const zz = clamp01(zStar);
+  const { zMin, zMax } = traitWindow(traitScale);
+  const zz = clampZStar(zStar, traitScale);
+  const switchTraitScale = (next: TraitScale) => {
+    if (next === traitScale) return;
+    if (next === "sqrt") {
+      setZStar(clampZStar(2 * (zz - 0.5), "sqrt"));
+    } else {
+      setZStar(clampZStar(0.5 + 0.5 * zz, "mean"));
+    }
+    setTraitScale(next);
+  };
   const npop = clampNpop(npopRaw);
   const alpha = clampAlpha(alphaRaw);
   const alpha0 = clampAlpha0(alpha0Raw);
@@ -175,17 +248,17 @@ export default function App() {
   const sEq = sFromVs(vs);
   const simpsonAlpha = alphaFromSimpson(simpsonC, nn);
   const boltz = useMemo(
-    () => boltzmannMaint(nn, vs, zz, npop, Math.log(alpha), 1),
-    [nn, vs, zz, npop, alpha],
+    () => boltzmannMaint(nn, vs, zz, npop, Math.log(alpha), 1, traitScale),
+    [nn, vs, zz, npop, alpha, traitScale],
   );
   const boltz0 = useMemo(
-    () => boltzmannMaint(nn, vs, zz, npop, logAlphaFromAlpha0(alpha0, nn), 2),
-    [nn, vs, zz, npop, alpha0],
+    () => boltzmannMaint(nn, vs, zz, npop, logAlphaFromAlpha0(alpha0, nn), 2, traitScale),
+    [nn, vs, zz, npop, alpha0, traitScale],
   );
   const boltzC = useMemo(() => {
     const spec = alphaFromSimpson(simpsonC, nn);
-    return spec.ok ? boltzmannMaint(nn, vs, zz, npop, spec.logAlpha, 3) : null;
-  }, [nn, vs, zz, npop, simpsonC]);
+    return spec.ok ? boltzmannMaint(nn, vs, zz, npop, spec.logAlpha, 3, traitScale) : null;
+  }, [nn, vs, zz, npop, simpsonC, traitScale]);
   const a0Implied = impliedAlpha0(alpha, nn);
   const aImplied = impliedAlpha(alpha0, nn);
   const simpsonFromAlpha = expectedSimpson(alpha, nn);
@@ -193,6 +266,34 @@ export default function App() {
   const mid = binomial(nn, Math.floor(nn / 2));
   const demo = DEMO_REGIMES.find((r) => r.id === demoId) ?? DEMO_REGIMES[0];
   const demoBoltz = demo.scaling === "c" ? boltzC : boltz0;
+
+  const BETA_INTERVALS = [
+    { label: "Central [−0.25, +0.25] (±0.5 σ₀)", aLo: -0.25, bHi: 0.25 },
+    { label: "Moderate [0.00, +0.50] (0 to +1 σ₀)", aLo: 0.0, bHi: 0.5 },
+    { label: "Shifted [+0.25, +0.75] (+0.5 to +1.5 σ₀)", aLo: 0.25, bHi: 0.75 },
+    { label: "Tail [+0.50, +1.00] (+1 to +2 σ₀)", aLo: 0.5, bHi: 1.0 },
+  ];
+  const activeBetaIv = BETA_INTERVALS[betaIntervalIdx] ?? BETA_INTERVALS[0];
+  const betaNList = [4, 8, 16, 32, 64, 256];
+  const betaRows = useMemo(
+    () =>
+      betaNList
+        .map((nVal) =>
+          neutralBetaMarginalRow(
+            nVal,
+            simpsonC,
+            activeBetaIv.aLo,
+            activeBetaIv.bHi,
+            betaCellCont,
+          ),
+        )
+        .filter((r): r is NeutralBetaRow => r !== null),
+    [simpsonC, activeBetaIv.aLo, activeBetaIv.bHi, betaCellCont],
+  );
+  const betaLimit = useMemo(
+    () => neutralBetaMarginalLimit(simpsonC, activeBetaIv.aLo, activeBetaIv.bHi),
+    [simpsonC, activeBetaIv.aLo, activeBetaIv.bHi],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -206,18 +307,20 @@ export default function App() {
       } else if (lever === "vs") {
         setVs(sliderToVs(bump(vsToSlider(vs), 0, VS_SLIDER_STEPS, d(1))));
       } else if (lever === "zStar") {
-        setZStar(bump(zz, 0, 1, d(0.05)));
+        setZStar(bump(zz, zMin, zMax, d(0.05)));
       } else if (lever === "alpha") {
         setAlpha(sliderToAlpha(bump(alphaToSlider(alpha), 0, ALPHA_SLIDER_STEPS, d(1))));
       } else if (lever === "alpha0") {
         setAlpha0(sliderToAlpha0(bump(alpha0ToSlider(alpha0), 0, ALPHA0_SLIDER_STEPS, d(1))));
       } else if (lever === "c") {
         setSimpson(sliderToSimpson(bump(simpsonToSlider(simpsonC), 0, SIMPSON_SLIDER_STEPS, d(1))));
+      } else if (lever === "traitScale") {
+        switchTraitScale(d(1) > 0 ? "sqrt" : "mean");
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [lever, nn, npop, vs, zz, alpha, alpha0, simpsonC]);
+  }, [lever, nn, npop, vs, zz, zMin, zMax, alpha, alpha0, simpsonC, traitScale]);
 
   return (
     <main className="page">
@@ -250,9 +353,21 @@ export default function App() {
                       ? "α₀"
                       : lever === "c"
                         ? "c"
-                        : "n"}
+                        : lever === "traitScale"
+                          ? "trait zₙ"
+                          : "n"}
             .
           </Text>
+          <Card>
+            <CardBody>
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
+              />
+            </CardBody>
+          </Card>
         </Stack>
 
         <Stack gap={10}>
@@ -400,14 +515,76 @@ export default function App() {
         </Stack>
 
         <Card>
-          <CardHeader>Encoded within a normalized interval</CardHeader>
+          <CardHeader>Additive trait encoding — choose between the two traits</CardHeader>
           <CardBody>
-            <Stack gap={10}>
-              <Text>
-                Every genotype maps to the same trait interval [0, 1], independent
-                of n. The additive encoding is the mean allelic dose:
-              </Text>
-              <TeX name="zn" label="z_n(g) equals k over n" />
+            <Stack gap={12}>
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
+              />
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                  gap: 12,
+                }}
+              >
+                <div
+                  onClick={() => {
+                    switchTraitScale("mean");
+                    setLever("traitScale");
+                  }}
+                  style={{
+                    cursor: "pointer",
+                    border:
+                      traitScale === "mean"
+                        ? "2px solid var(--accent)"
+                        : "1px solid var(--stroke-muted)",
+                    borderRadius: 8,
+                    padding: 12,
+                  }}
+                >
+                  <Stack gap={6}>
+                    <Text weight="medium">
+                      {traitScale === "mean" ? "● " : "○ "}Option 1 — Mean allelic dose on [0, 1]
+                    </Text>
+                    <TeX name="zn" label="z_n(g) equals k over n" />
+                    <Text tone="secondary" size="small">
+                      Neutral mean E₀[zₙ] = 1/2, neutral variance Var₀(zₙ) = 1/(4n) → 0 as n grows.
+                    </Text>
+                  </Stack>
+                </div>
+                <div
+                  onClick={() => {
+                    switchTraitScale("sqrt");
+                    setLever("traitScale");
+                  }}
+                  style={{
+                    cursor: "pointer",
+                    border:
+                      traitScale === "sqrt"
+                        ? "2px solid var(--accent)"
+                        : "1px solid var(--stroke-muted)",
+                    borderRadius: 8,
+                    padding: 12,
+                  }}
+                >
+                  <Stack gap={6}>
+                    <Text weight="medium">
+                      {traitScale === "sqrt" ? "● " : "○ "}Option 2 — Variance-normalized (1/√n)
+                    </Text>
+                    <TeX
+                      name="zn_sqrt"
+                      label="z_n(g) equals 1 over square root of n times the sum over i of (g_i minus 1/2), which equals (k minus n/2) over square root of n"
+                    />
+                    <Text tone="secondary" size="small">
+                      Neutral mean E₀[zₙ] = 0, neutral variance Var₀(zₙ) = 1/4 (σ₀ = 1/2) for every n; converges to N(0, 1/4).
+                    </Text>
+                  </Stack>
+                </div>
+              </div>
               <Text>
                 The first fitness map is Gaussian stabilizing selection around
                 a fixed optimum z*, with width Vs held fixed as n grows:
@@ -418,18 +595,26 @@ export default function App() {
               />
               <Text tone="secondary" size="small">
                 W_max = 1. Smaller Vs is stronger selection. Equivalent
-                parameterization s = 1/(2 Vs).
+                parameterization s = 1/(2 Vs). Click either formula box above (or
+                use the trait zₙ lever in any card below) to run the entire page
+                on that trait definition.
               </Text>
             </Stack>
           </CardBody>
         </Card>
 
         <Card>
-          <CardHeader trailing={<ColorBar />}>
+          <CardHeader trailing={<ColorBar traitScale={traitScale} />}>
             Hamming-weight layered genotype network
           </CardHeader>
           <CardBody>
             <Stack gap={14}>
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
+              />
               <Row gap={12} wrap>
                 <span className="label">loci n</span>
                 <ArmRange
@@ -463,7 +648,7 @@ export default function App() {
                 <Stat value={formatCount(mid)} label="widest layer C(n, ⌊n/2⌋)" />
               </Row>
               <div className="viz">
-                <HasseDiagram n={nn} colorBy="trait" />
+                <HasseDiagram n={nn} colorBy="trait" traitScale={traitScale} />
               </div>
               <Text tone="secondary" size="small">
                 {nn <= FULL_HASSE_N
@@ -480,14 +665,20 @@ export default function App() {
           </CardHeader>
           <CardBody>
             <Stack gap={14}>
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
+              />
               <Row gap={12} wrap>
                 <span className="label">optimum z*</span>
                 <ArmRange
                   id="zStar"
                   armed={lever}
                   setArmed={setLever}
-                  min={0}
-                  max={1}
+                  min={zMin}
+                  max={zMax}
                   step={0.05}
                   value={zz}
                   onChange={setZStar}
@@ -519,12 +710,12 @@ export default function App() {
                   label="width Vs"
                 />
                 <Stat value={sEq.toFixed(1)} label="s = 1/(2 Vs)" />
-                <Stat value={fitnessW(0, vs, zz).toFixed(3)} label="W at z = 0" />
-                <Stat value={fitnessW(1, vs, zz).toFixed(3)} label="W at z = 1" />
+                <Stat value={fitnessW(zMin, vs, zz).toFixed(3)} label={`W at z = ${zMin}`} />
+                <Stat value={fitnessW(zMax, vs, zz).toFixed(3)} label={`W at z = ${zMax}`} />
               </Row>
               <div className="viz">
-                <FitnessProfile vs={vs} zStar={zz} />
-                <HasseDiagram n={nn} colorBy="fitness" vs={vs} zStar={zz} />
+                <FitnessProfile vs={vs} zStar={zz} traitScale={traitScale} />
+                <HasseDiagram n={nn} colorBy="fitness" vs={vs} zStar={zz} traitScale={traitScale} />
               </div>
               <Text tone="secondary" size="small">
                 Fill is fitness: red = low W, green = high W. The dashed line is
@@ -604,6 +795,12 @@ export default function App() {
               <TeX
                 name="dklZ"
                 label="D_KL of psi^Z given phi^Z equals the sum over k of psi^Z of k/n log_2 of psi^Z over phi^Z"
+              />
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
               />
               <Row gap={12} wrap>
                 <span className="label">n</span>
@@ -691,7 +888,7 @@ export default function App() {
               </Row>
               {boltz ? (
                 <div className="viz">
-                  <TraitDistPlot n={nn} zStar={zz} phiZ={boltz.phiZ} psiZ={boltz.psiZ} />
+                  <TraitDistPlot n={nn} zStar={zz} phiZ={boltz.phiZ} psiZ={boltz.psiZ} traitScale={traitScale} />
                 </div>
               ) : null}
               <Callout title="Why selection seems to do nothing at large n">
@@ -751,6 +948,12 @@ export default function App() {
               <TeX
                 name="alpha0cLim"
                 label="K alpha, which is alpha_0, tends to (1 minus c) over c as K to infinity"
+              />
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
               />
               <Row gap={12} wrap>
                 <span className="label">n</span>
@@ -876,6 +1079,7 @@ export default function App() {
                     zStar={zz}
                     phiZ={boltzC.phiZ}
                     psiZ={boltzC.psiZ}
+                    traitScale={traitScale}
                   />
                 </div>
               ) : (
@@ -894,6 +1098,107 @@ export default function App() {
         </Card>
 
         <Card>
+          <CardHeader>
+            Neutral comparability across n: Beta marginals on fixed phenotype intervals
+          </CardHeader>
+          <CardBody>
+            <Stack gap={14}>
+              <Text>
+                Under (1) fixed expected genotype Simpson concentration{" "}
+                {"E[S] = c = "}{simpsonC.toFixed(3)} and (2) the
+                variance-normalized phenotype{" "}
+                {"z_n(g) = (|g| − n/2)/√n"}, the random neutral population
+                frequency {"X_n(A) = Σ_{z_n(k) ∈ A} X_k"} in any fixed
+                phenotype interval {"A = [a, b]"} is an exact Beta random
+                variable:
+              </Text>
+              <Text>
+                <strong>
+                  {"X_n(A) ~ Beta(α₀(n)·p_n(A),  α₀(n)·(1 − p_n(A)))"}
+                </strong>
+                {"  →  "}
+                <strong>
+                  {"Beta(((1−c)/c)·p_∞(A),  ((1−c)/c)·(1 − p_∞(A)))"}
+                </strong>
+                {"  as n → ∞, where p_∞([a, b]) = Φ(2b) − Φ(2a)."}
+              </Text>
+              <Row gap={8} wrap>
+                <span className="label">interval A</span>
+                {BETA_INTERVALS.map((iv, idx) => (
+                  <Pill
+                    key={iv.label}
+                    active={betaIntervalIdx === idx}
+                    onClick={() => setBetaIntervalIdx(idx)}
+                  >
+                    {iv.label}
+                  </Pill>
+                ))}
+              </Row>
+              <Row gap={8} wrap>
+                <span className="label">discretization</span>
+                <Pill
+                  active={betaCellCont}
+                  onClick={() => setBetaCellCont(true)}
+                >
+                  {"Voronoi cell [z_k ± 1/(2√n)] (continuity-corrected)"}
+                </Pill>
+                <Pill
+                  active={!betaCellCont}
+                  onClick={() => setBetaCellCont(false)}
+                >
+                  {"Raw lattice indicator z_k ∈ [a, b]"}
+                </Pill>
+                {traitScale !== "sqrt" ? (
+                  <Pill
+                    active={false}
+                    onClick={() => switchTraitScale("sqrt")}
+                  >
+                    {"Switch page to z_n = (k − n/2)/√n"}
+                  </Pill>
+                ) : null}
+              </Row>
+              <div className="viz">
+                <NeutralBetaMarginalsPlot
+                  rows={betaRows}
+                  limitRow={betaLimit}
+                  aLo={activeBetaIv.aLo}
+                  bHi={activeBetaIv.bHi}
+                />
+              </div>
+              <Table
+                headers={[
+                  "loci n",
+                  "α₀(n) = Kα",
+                  "p_n(A) = E[X_n(A)]",
+                  "Beta a_n(A)",
+                  "Beta b_n(A)",
+                  "SD[X_n(A)]",
+                  "D_KL(Beta_n ‖ Beta_∞) bits",
+                ]}
+                rows={[...betaRows, betaLimit].map((r) => [
+                  String(r.n),
+                  r.alpha0.toFixed(4),
+                  r.pA.toFixed(4),
+                  r.aBeta.toFixed(4),
+                  r.bBeta.toFixed(4),
+                  r.sd.toFixed(4),
+                  r.n === "∞" ? "0 (limit)" : r.klToInfBits.toFixed(5),
+                ])}
+              />
+              <Text tone="secondary" size="small">
+                Why both choices are required: holding E[S]=c fixes total
+                stickiness α₀(n) → (1−c)/c (so Var[X_∞(A)] = c·p_∞(A)(1−p_∞(A))),
+                while z_n(g)=(|g|−n/2)/√n fixes the neutral binomial mean
+                p_n(A) → Φ(2b)−Φ(2a). Toggle between Voronoi cell overlap and
+                raw lattice indicator to see how O(1/√n) boundary quantization
+                at integer √n (e.g. n=16, 64) disappears once each layer k is
+                assigned its cell of width 1/√n.
+              </Text>
+            </Stack>
+          </CardBody>
+        </Card>
+
+        <Card>
           <CardHeader>Boltzmann η_maint — α fixed</CardHeader>
           <CardBody>
             <Stack gap={14}>
@@ -902,6 +1207,12 @@ export default function App() {
                 concentration α₀ = Kα = 2^n α then grows with n. Uses Vs and z*
                 from above. Hamming-layer Dirichlet, not a 2^n sample.
               </Text>
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
+              />
               <Row gap={12} wrap>
                 <span className="label">n</span>
                 <ArmRange
@@ -980,6 +1291,12 @@ export default function App() {
                 N, Vs, z* as the α-fixed table. Default α₀ = 32 matches n = 4, α =
                 2.
               </Text>
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
+              />
               <Row gap={12} wrap>
                 <span className="label">n</span>
                 <ArmRange
@@ -1086,6 +1403,12 @@ export default function App() {
                 α(K) = (1−c)/(cK − 1) so expected collision probability stays
                 exactly c while n changes. Need c above 1/K.
               </Text>
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
+              />
               <Row gap={12} wrap>
                 <span className="label">n</span>
                 <ArmRange
@@ -1318,6 +1641,12 @@ export default function App() {
                 {demo.hint} Scaling:{" "}
                 {demo.scaling === "c" ? "E[S]=c fixed" : "α₀ = Kα fixed"}.
               </Text>
+              <TraitScaleLever
+                traitScale={traitScale}
+                onSwitch={switchTraitScale}
+                armed={lever}
+                setArmed={setLever}
+              />
               <Row gap={12} wrap>
                 <span className="label">n</span>
                 <ArmRange

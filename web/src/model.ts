@@ -8,6 +8,29 @@ export const N_JUMPS = [
 ];
 
 export type ColorBy = "trait" | "fitness";
+export type TraitScale = "mean" | "sqrt";
+
+/**
+ * Layer trait z_n(k):
+ *  - "mean": k / n ∈ [0, 1]  (mean allelic dose, Var_0 = 1/(4n))
+ *  - "sqrt": (k - n/2) / √n  (variance-normalized, E_0 = 0, Var_0 = 1/4 for all n)
+ */
+export function layerTrait(k: number, n: number, traitScale: TraitScale = "mean"): number {
+  return traitScale === "sqrt" ? (k - 0.5 * n) / Math.sqrt(n) : k / n;
+}
+
+/** Fixed display/slider window for z and z* in each trait encoding. */
+export function traitWindow(traitScale: TraitScale = "mean"): { zMin: number; zMax: number } {
+  return traitScale === "sqrt" ? { zMin: -1.5, zMax: 1.5 } : { zMin: 0, zMax: 1 };
+}
+
+export function clampZStar(value: number, traitScale: TraitScale = "mean"): number {
+  const x = Number(value);
+  const { zMin, zMax } = traitWindow(traitScale);
+  const def = traitScale === "sqrt" ? 0 : 0.5;
+  if (!Number.isFinite(x)) return def;
+  return Math.min(zMax, Math.max(zMin, x));
+}
 
 export type NodePos = { x: number; y: number; k: number };
 export type Edge = { x1: number; y1: number; x2: number; y2: number };
@@ -453,13 +476,69 @@ function logBinoms(n: number): number[] {
   return L;
 }
 
-function omegaLayers(n: number, vs: number, zStar: number): number[] {
+function omegaLayers(
+  n: number,
+  vs: number,
+  zStar: number,
+  traitScale: TraitScale = "mean",
+): number[] {
   const w = new Array<number>(n + 1);
   for (let k = 0; k <= n; k++) {
-    const d = k / n - zStar;
+    const d = layerTrait(k, n, traitScale) - zStar;
     w[k] = Math.exp(-(d * d) / (2 * vs));
   }
   return w;
+}
+
+/**
+ * Draw log G with G ~ Gamma(exp(logA), 1), exact across all scales:
+ *  - logA > 11.5 (a ≳ 1e5): log-Gaussian via log1p
+ *  - 0 ≤ logA ≤ 11.5     : Marsaglia-Tsang Gamma(a, 1)
+ *  - -700 ≤ logA < 0     : Stuart's theorem log G = log Gamma(a+1,1) + log(U)/a
+ *  - logA < -700         : underflow to -Infinity (0 mass)
+ */
+function sampleLogGamma1(logA: number, rng: () => number): number {
+  if (logA > 11.5) {
+    const scale = Math.exp(-0.5 * logA);
+    const arg = Math.max(-0.999999, randn(rng) * scale);
+    return logA + Math.log1p(arg);
+  }
+  if (logA >= 0) {
+    return Math.log(Math.max(randGamma(Math.exp(logA), rng), 1e-300));
+  }
+  if (logA < -700) {
+    return -Infinity;
+  }
+  const a = Math.exp(logA);
+  const g1 = randGamma(a + 1, rng);
+  const u = Math.max(rng(), 1e-300);
+  return Math.log(Math.max(g1, 1e-300)) + Math.log(u) / a;
+}
+
+function sampleLayerDirichletWithLogG(
+  n: number,
+  logAlpha: number,
+  logB: number[],
+  rng: () => number,
+): { x: Float64Array; logG: Float64Array } {
+  const m = n + 1;
+  const logG = new Float64Array(m);
+  let maxL = -Infinity;
+  for (let k = 0; k < m; k++) {
+    const lg = sampleLogGamma1(logAlpha + logB[k], rng);
+    logG[k] = lg;
+    if (lg > maxL) maxL = lg;
+  }
+  const x = new Float64Array(m);
+  let s = 0;
+  for (let k = 0; k < m; k++) {
+    const v = Number.isFinite(logG[k]) ? Math.exp(logG[k] - maxL) : 0;
+    x[k] = v;
+    s += v;
+  }
+  const inv = s > 0 ? 1 / s : 1;
+  for (let k = 0; k < m; k++) x[k] *= inv;
+  return { x, logG };
 }
 
 function sampleLayerDirichlet(
@@ -468,38 +547,430 @@ function sampleLayerDirichlet(
   logB: number[],
   rng: () => number,
 ): number[] {
-  const m = n + 1;
-  const logg = new Array<number>(m);
-  for (let k = 0; k < m; k++) {
-    const logA = logAlpha + logB[k];
-    if (logA > 700) {
-      logg[k] = logA;
-    } else if (logA > 20) {
-      const ak = Math.exp(logA);
-      logg[k] = Math.log(Math.max(ak + Math.sqrt(ak) * randn(rng), 1e-300));
-    } else if (logA < -40) {
-      logg[k] = -1e9;
-    } else {
-      logg[k] = Math.log(Math.max(randGamma(Math.exp(logA), rng), 1e-300));
-    }
-  }
-  let maxL = -Infinity;
-  for (let k = 0; k < m; k++) if (logg[k] > maxL) maxL = logg[k];
-  let s = 0;
-  const x = new Array<number>(m);
-  for (let k = 0; k < m; k++) {
-    x[k] = Math.exp(logg[k] - maxL);
-    s += x[k];
-  }
-  const inv = 1 / s;
-  for (let k = 0; k < m; k++) x[k] *= inv;
-  return x;
+  return Array.from(sampleLayerDirichletWithLogG(n, logAlpha, logB, rng).x);
 }
 
 /** p log₂(p/q). Zero if p is numerically 0. Every KL and C(x) uses this base. */
 function klTerm2(p: number, q: number): number {
   if (p <= 1e-18) return 0;
   return p * Math.log2(p / Math.max(q, 1e-300));
+}
+
+// ───────────────────── SMC + thermodynamic integration ─────────────────────
+// Ported from eta_maint_boltzmann.py: a resample-move sequential Monte Carlo
+// sampler along the tempered path ρ_t ∝ W^t φ (t: 0 → 2N), plus thermodynamic
+// integration of log Z. Used automatically when plain importance sampling
+// degrades (ESS fraction below AUTO_ESS_FRAC).
+const AUTO_ESS_FRAC = 0.05;
+/** All n up to N_MAX use SMC/TI when IS degrades. */
+export const SMC_MAX_N = N_MAX;
+const SMC_SWEEPS = 2;
+
+function logaddexp(a: number, b: number): number {
+  if (a === -Infinity) return b;
+  if (b === -Infinity) return a;
+  const m = a > b ? a : b;
+  return m + Math.log1p(Math.exp(-Math.abs(a - b)));
+}
+
+function logsumexp(a: ArrayLike<number>): number {
+  let m = -Infinity;
+  for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i];
+  if (!Number.isFinite(m)) return m;
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += Math.exp(a[i] - m);
+  return m + Math.log(s);
+}
+
+/** ESS fraction of (possibly unnormalised) log-weights. */
+function essFrac(logw: ArrayLike<number>): number {
+  const ls = logsumexp(logw);
+  let s2 = 0;
+  for (let i = 0; i < logw.length; i++) s2 += Math.exp(2 * (logw[i] - ls));
+  return 1 / (s2 * logw.length);
+}
+
+/** Weighted mean / variance from normalised-ish log-weights (any offset ok). */
+function wStats(vals: ArrayLike<number>, logw: ArrayLike<number>): { mean: number; var: number } {
+  let mw = -Infinity;
+  for (let i = 0; i < logw.length; i++) if (logw[i] > mw) mw = logw[i];
+  let sw = 0;
+  const w = new Float64Array(logw.length);
+  for (let i = 0; i < logw.length; i++) {
+    w[i] = Math.exp(logw[i] - mw);
+    sw += w[i];
+  }
+  let mean = 0;
+  for (let i = 0; i < w.length; i++) mean += (w[i] / sw) * vals[i];
+  let v = 0;
+  for (let i = 0; i < w.length; i++) v += (w[i] / sw) * (vals[i] - mean) ** 2;
+  return { mean, var: v };
+}
+
+/** ∫ g dt via piecewise cubic Hermite using g and g'=gp at the nodes. */
+function hermiteIntegral(g: number[], gp: number[], t: number[]): number {
+  let s = 0;
+  for (let i = 0; i + 1 < t.length; i++) {
+    const h = t[i + 1] - t[i];
+    s += 0.5 * h * (g[i] + g[i + 1]) + ((h * h) / 12) * (gp[i] - gp[i + 1]);
+  }
+  return s;
+}
+
+/** Largest Δt ≤ rem whose reweight from equal weights keeps ESS ≥ target. */
+function chooseDt(lnW: Float64Array, rem: number, target: number): number {
+  const frac = (dt: number): number => {
+    const lw = new Float64Array(lnW.length);
+    for (let i = 0; i < lnW.length; i++) lw[i] = dt * lnW[i];
+    return essFrac(lw);
+  };
+  if (frac(rem) >= target) return rem;
+  let lo = 0;
+  let hi = rem;
+  for (let it = 0; it < 60; it++) {
+    const mid = 0.5 * (lo + hi);
+    if (frac(mid) >= target) lo = mid;
+    else hi = mid;
+  }
+  return Math.max(lo, rem * 1e-9);
+}
+
+/** Systematic resampling; returns parent indices for each of P particles. */
+function systematicResample(logw: Float64Array, rng: () => number): Int32Array {
+  const P = logw.length;
+  const ls = logsumexp(logw);
+  const cum = new Float64Array(P);
+  let acc = 0;
+  for (let i = 0; i < P; i++) {
+    acc += Math.exp(logw[i] - ls);
+    cum[i] = acc;
+  }
+  const idx = new Int32Array(P);
+  const u0 = rng();
+  let j = 0;
+  for (let i = 0; i < P; i++) {
+    const pos = (u0 + i) / P;
+    while (j < P - 1 && cum[j] < pos) j++;
+    idx[i] = j;
+  }
+  return idx;
+}
+
+/**
+ * Exact Lukacs pair-Beta MH update on layers (i, j) in logG-space.
+ * Proposes u' from w_i Beta(a_i+1, a_j) + w_j Beta(a_i, a_j+1) with
+ * w_i / w_j = (a_i W_i^t) / (a_j W_j^t). Restricting to s = X_i + X_j > 1e-12
+ * is strictly reversible because s is invariant under the move.
+ */
+function pairTiltedUpdate(
+  logG: Float64Array[],
+  X: Float64Array[],
+  W: Float64Array,
+  colMax: Float64Array,
+  i: number,
+  j: number,
+  oi: number,
+  oj: number,
+  lsI: number,
+  lsJ: number,
+  t: number,
+  rng: () => number,
+): void {
+  if (i === j) return;
+  const P = X.length;
+  const lsMin = Math.min(lsI, lsJ);
+  const usePlainBeta = lsMin >= -1.0;
+  const lsIPlus = logaddexp(lsI, 0);
+  const lsJPlus = logaddexp(lsJ, 0);
+  let mxI = 0;
+  let mxJ = 0;
+  for (let p = 0; p < P; p++) {
+    const xp = X[p];
+    let xi = xp[i];
+    let xj = xp[j];
+    const s = xi + xj;
+    if (s > 1e-12) {
+      const Wcur = Math.max(W[p], 1e-300);
+      const c0 = Math.max(Wcur - xi * oi - xj * oj, 0);
+      const lgp = logG[p];
+      const lgi = lgp[i];
+      const lgj = lgp[j];
+      const logS = logaddexp(lgi, lgj);
+
+      let dp: number;
+      let logUp: number;
+      let log1mUp: number;
+      let Wp: number;
+      let logAcc: number;
+      let xi2: number;
+      let xj2: number;
+
+      if (usePlainBeta) {
+        const lg0 = sampleLogGamma1(lsI, rng);
+        const lg1 = sampleLogGamma1(lsJ, rng);
+        dp = lg1 - lg0;
+        logUp = -logaddexp(0, dp);
+        log1mUp = -logaddexp(0, -dp);
+        xi2 = s * Math.exp(Math.max(-700, logUp));
+        xj2 = s * Math.exp(Math.max(-700, log1mUp));
+        Wp = Math.max(c0 + xi2 * oi + xj2 * oj, 1e-300);
+        logAcc = t * (Math.log(Wp) - Math.log(Wcur));
+      } else {
+        const Wi = Math.max(c0 + s * oi, 1e-300);
+        const Wj = Math.max(c0 + s * oj, 1e-300);
+        const logWiT = t * Math.log(Wi);
+        const logWjT = t * Math.log(Wj);
+
+        const logit = Math.min(700, Math.max(-700, lsJ + logWjT - (lsI + logWiT)));
+        const wi = 1 / (1 + Math.exp(logit));
+        const chooseI = rng() < wi;
+        const lg0 = sampleLogGamma1(chooseI ? lsIPlus : lsI, rng);
+        const lg1 = sampleLogGamma1(chooseI ? lsJ : lsJPlus, rng);
+        dp = lg1 - lg0;
+
+        const d = lgj - lgi;
+        const logU = -logaddexp(0, d);
+        const log1mU = -logaddexp(0, -d);
+        logUp = -logaddexp(0, dp);
+        log1mUp = -logaddexp(0, -dp);
+
+        xi2 = s * Math.exp(Math.max(-700, logUp));
+        xj2 = s * Math.exp(Math.max(-700, log1mUp));
+        Wp = Math.max(c0 + xi2 * oi + xj2 * oj, 1e-300);
+
+        const luCur = logaddexp(logU + logWiT, log1mU + logWjT);
+        const luPrp = logaddexp(logUp + logWiT, log1mUp + logWjT);
+        logAcc = t * (Math.log(Wp) - Math.log(Wcur)) + (luCur - luPrp);
+      }
+
+      if (Math.log(Math.max(rng(), 1e-300)) < logAcc) {
+        xi = xi2;
+        xj = xj2;
+        xp[i] = xi2;
+        xp[j] = xj2;
+        W[p] = Wp;
+        lgp[i] = logS + logUp;
+        lgp[j] = logS + log1mUp;
+      }
+    }
+    if (xi > mxI) mxI = xi;
+    if (xj > mxJ) mxJ = xj;
+  }
+  colMax[i] = mxI;
+  colMax[j] = mxJ;
+}
+
+/** Rejuvenate (logG, X, W) under ρ_t ∝ W^t φ using tilted-Beta pair moves. */
+function mcmcMoves(
+  logG: Float64Array[],
+  X: Float64Array[],
+  W: Float64Array,
+  omega: number[],
+  logShape: number[],
+  t: number,
+  core: number[],
+  rng: () => number,
+  sweeps: number,
+): void {
+  const P = X.length;
+  const m = omega.length;
+  const L = core.length;
+  if (L < 2) return;
+
+  let keq = core[0];
+  let bestScore = -Infinity;
+  for (let idx = 0; idx < L; idx++) {
+    const k = core[idx];
+    const sc = logShape[k] + t * Math.log(Math.max(omega[k], 1e-300));
+    if (sc > bestScore) {
+      bestScore = sc;
+      keq = k;
+    }
+  }
+  const half = Math.max(6, Math.ceil(0.8 * Math.sqrt(m)));
+  const winLo = Math.max(core[0], keq - half);
+  const winHi = Math.min(core[L - 1], keq + half);
+  const winLen = winHi - winLo + 1;
+
+  const colMax = new Float64Array(m);
+  for (let p = 0; p < P; p++) {
+    const xp = X[p];
+    for (let k = core[0]; k <= core[L - 1]; k++) {
+      if (xp[k] > colMax[k]) colMax[k] = xp[k];
+    }
+  }
+
+  for (let sweep = 0; sweep < sweeps; sweep++) {
+    for (let a = 0; a < L; a++) {
+      const i = core[a];
+      const j = winLo + Math.floor(rng() * winLen);
+      if (i === j || colMax[i] + colMax[j] <= 1e-12) continue;
+      pairTiltedUpdate(logG, X, W, colMax, i, j, omega[i], omega[j], logShape[i], logShape[j], t, rng);
+    }
+    const forward = sweep % 2 === 0;
+    for (let a = 0; a < winLen - 1; a++) {
+      const i = forward ? winLo + a : winHi - 1 - a;
+      const j = i + 1;
+      if (colMax[i] + colMax[j] <= 1e-12) continue;
+      pairTiltedUpdate(logG, X, W, colMax, i, j, omega[i], omega[j], logShape[i], logShape[j], t, rng);
+    }
+  }
+}
+
+type SmcResult = {
+  logZti: number;
+  Dbits: number;
+  meanC: number;
+  meanLogW: number;
+  meanW: number;
+  meanZ: number;
+  psiZ: number[];
+  minEssFrac: number;
+  steps: number;
+};
+
+/** Resample-move SMC along ρ_t ∝ W^t φ with thermodynamic-integration log Z. */
+function smcEstimate(
+  n: number,
+  omega: number[],
+  logB: number[],
+  logAlpha: number,
+  Npop: number,
+  P: number,
+  rng: () => number,
+  traitScale: TraitScale = "mean",
+): SmcResult {
+  const m = n + 1;
+  const tN = 2 * Npop;
+  const logOmega = omega.map((w) => Math.log(Math.max(w, 1e-300)));
+  const logShape = logB.map((b) => logAlpha + b);
+
+  const logG: Float64Array[] = new Array(P);
+  const X: Float64Array[] = new Array(P);
+  const W = new Float64Array(P);
+  const lnW = new Float64Array(P);
+  for (let p = 0; p < P; p++) {
+    const draw = sampleLayerDirichletWithLogG(n, logAlpha, logB, rng);
+    logG[p] = draw.logG;
+    X[p] = draw.x;
+    let w = 0;
+    for (let k = 0; k < m; k++) w += draw.x[k] * omega[k];
+    w = Math.max(w, 1e-300);
+    W[p] = w;
+    lnW[p] = Math.log(w);
+  }
+
+  // Core layers: those carrying mass, extended to the fitness optimum k*.
+  let top = -Infinity;
+  for (let k = 0; k < m; k++) if (logShape[k] > top) top = logShape[k];
+  let loC = m;
+  let hiC = -1;
+  for (let k = 0; k < m; k++) {
+    if (logShape[k] >= top - 40) {
+      if (k < loC) loC = k;
+      if (k > hiC) hiC = k;
+    }
+  }
+  let kstar = 0;
+  for (let k = 1; k < m; k++) if (omega[k] > omega[kstar]) kstar = k;
+  loC = Math.min(loC, kstar);
+  hiC = Math.max(hiC, kstar);
+  const core: number[] = [];
+  for (let k = loC; k <= hiC; k++) core.push(k);
+
+  const meanOf = (arr: Float64Array): number => {
+    let s = 0;
+    for (let i = 0; i < arr.length; i++) s += arr[i];
+    return s / arr.length;
+  };
+  const varOf = (arr: Float64Array): number => {
+    const mu = meanOf(arr);
+    let s = 0;
+    for (let i = 0; i < arr.length; i++) s += (arr[i] - mu) ** 2;
+    return s / arr.length;
+  };
+
+  let t = 0;
+  const tNodes = [0];
+  const gNodes = [meanOf(lnW)];
+  const vNodes = [varOf(lnW)];
+  let minEss = 1;
+  let steps = 0;
+  const maxSteps = 400;
+  const inc = new Float64Array(P);
+  const sweeps = n <= 8 ? 5 : SMC_SWEEPS;
+  while (t < tN - 1e-12 && steps < maxSteps) {
+    steps++;
+    const dt = chooseDt(lnW, tN - t, 0.5);
+    for (let p = 0; p < P; p++) inc[p] = dt * lnW[p];
+    const ls = logsumexp(inc);
+    const normLogw = new Float64Array(P);
+    for (let p = 0; p < P; p++) normLogw[p] = inc[p] - ls;
+    t += dt;
+    const ef = essFrac(normLogw);
+    if (ef < minEss) minEss = ef;
+    const st = wStats(lnW, normLogw);
+    tNodes.push(t);
+    gNodes.push(st.mean);
+    vNodes.push(st.var);
+    // Resample + rejuvenate so particles track ρ_t.
+    const idx = systematicResample(normLogw, rng);
+    const nLogG: Float64Array[] = new Array(P);
+    const nX: Float64Array[] = new Array(P);
+    const nW = new Float64Array(P);
+    for (let p = 0; p < P; p++) {
+      nLogG[p] = logG[idx[p]].slice();
+      nX[p] = X[idx[p]].slice();
+      nW[p] = W[idx[p]];
+    }
+    mcmcMoves(nLogG, nX, nW, omega, logShape, t, core, rng, sweeps);
+    for (let p = 0; p < P; p++) {
+      logG[p] = nLogG[p];
+      X[p] = nX[p];
+      W[p] = nW[p];
+      lnW[p] = Math.log(Math.max(nW[p], 1e-300));
+    }
+  }
+
+  // ρ*-expectations from the final equal-weight, rejuvenated particles.
+  const psiZ = new Array<number>(m).fill(0);
+  let meanC = 0;
+  let meanZ = 0;
+  for (let p = 0; p < P; p++) {
+    const x = X[p];
+    let A = 0;
+    for (let k = 0; k < m; k++) {
+      A += x[k] * omega[k] * logOmega[k];
+      psiZ[k] += x[k];
+    }
+    const Wp = Math.max(W[p], 1e-300);
+    const cNats = A / Wp - Math.log(Wp);
+    meanC += Math.max(cNats, 0) / Math.LN2;
+    let z = 0;
+    for (let k = 0; k < m; k++) z += x[k] * layerTrait(k, n, traitScale);
+    meanZ += z;
+  }
+  meanC /= P;
+  meanZ /= P;
+  for (let k = 0; k < m; k++) psiZ[k] /= P;
+
+  const meanLogW = meanOf(lnW);
+  const meanW = meanOf(W);
+  gNodes[gNodes.length - 1] = meanLogW;
+  vNodes[vNodes.length - 1] = varOf(lnW);
+  const logZti = hermiteIntegral(gNodes, vNodes, tNodes);
+  const DtiNats = Math.max(tN * meanLogW - logZti, 0);
+  return {
+    logZti,
+    Dbits: DtiNats / Math.LN2,
+    meanC,
+    meanLogW,
+    meanW,
+    meanZ,
+    psiZ,
+    minEssFrac: minEss,
+    steps,
+  };
 }
 
 export type BoltzResult = {
@@ -521,6 +992,12 @@ export type BoltzResult = {
   meanZPsi: number;
   /** D_KL(ψ^Z ‖ φ^Z) in bits. */
   klZ: number;
+  /** Estimator actually used: "is" = importance sampling, "ti" = SMC + thermodynamic integration. */
+  method: "is" | "ti";
+  /** Importance-sampling ESS fraction (ess / samples); flags when IS degrades. */
+  essFracIs: number;
+  /** Number of SMC tempering steps (0 when IS was used). */
+  smcSteps: number;
 };
 
 /** Hamming-layer Dirichlet Boltzmann. Exact for W, C, D, F, η when ω=ω(k). */
@@ -531,10 +1008,11 @@ export function boltzmannMaint(
   Npop: number,
   logAlpha: number,
   seedTag: number,
+  traitScale: TraitScale = "mean",
 ): BoltzResult | null {
   if (n < 1 || n > N_MAX) return null;
   const layers = n + 1;
-  const omega = omegaLayers(n, vs, zStar);
+  const omega = omegaLayers(n, vs, zStar, traitScale);
   const logB = logBinoms(n);
   const samples = n <= 20 ? 4000 : 2500;
   const rng = mulberry32(
@@ -543,6 +1021,7 @@ export function boltzmannMaint(
       Math.round(zStar * 1e4) +
       Npop * 13 +
       Math.round(logAlpha * 1e6) +
+      (traitScale === "sqrt" ? 7919 : 0) +
       seedTag * 99991) >>>
       0,
   );
@@ -594,7 +1073,7 @@ export function boltzmannMaint(
   let meanZPsi = 0;
   let klZ = 0;
   for (let k = 0; k < layers; k++) {
-    const z = k / n;
+    const z = layerTrait(k, n, traitScale);
     meanZPhi += phiZ[k] * z;
     meanZPsi += psiZ[k] * z;
     const p = Math.max(psiZ[k], 0);
@@ -603,15 +1082,52 @@ export function boltzmannMaint(
   }
   const logZ = maxLt + Math.log(sumExp / samples);
   const twoN = 2 * Npop;
-  const Dbits = (eLogTilt - logZ) / Math.LN2; // D_KL(ψ* ‖ φ*) in bits = nats / ln 2
+  const DbitsIs = (eLogTilt - logZ) / Math.LN2; // D_KL(ψ* ‖ φ*) in bits = nats / ln 2
+  const essIs = 1 / essInv;
+  const essFracIs = essIs / samples;
+
+  // Escalate to SMC + thermodynamic integration when IS degrades (collapsed
+  // ESS), as long as n is small enough to stay interactive. TI returns a
+  // nonnegative, far more seed-stable D and log Z in those regimes.
+  if (essFracIs < AUTO_ESS_FRAC && n <= SMC_MAX_N && eC >= 0) {
+    const P = n <= 8 ? 3000 : n <= 32 ? 2000 : n <= 200 ? 1000 : 750;
+    const smc = smcEstimate(n, omega, logB, logAlpha, Npop, P, rng, traitScale);
+    let meanZPsiS = 0;
+    let klZS = 0;
+    for (let k = 0; k < layers; k++) {
+      const z = layerTrait(k, n, traitScale);
+      meanZPsiS += smc.psiZ[k] * z;
+      klZS += klTerm2(Math.max(smc.psiZ[k], 0), Math.max(phiZ[k], 1e-300));
+    }
+    const etaS = smc.meanC > 1e-18 ? smc.Dbits / (twoN * smc.meanC) : NaN;
+    return {
+      D: smc.Dbits,
+      C: smc.meanC,
+      eta: etaS,
+      ess: smc.minEssFrac * P,
+      samples: P,
+      meanLogW: smc.meanLogW,
+      meanW: smc.meanW,
+      F: smc.logZti / twoN,
+      phiZ,
+      psiZ: smc.psiZ,
+      meanZPhi,
+      meanZPsi: meanZPsiS,
+      klZ: klZS,
+      method: "ti",
+      essFracIs,
+      smcSteps: smc.steps,
+    };
+  }
+
   const meanLogW = eLogTilt / twoN;
   const F = logZ / twoN;
-  const eta = eC > 1e-18 ? Dbits / (twoN * eC) : NaN;
+  const eta = eC > 1e-18 ? DbitsIs / (twoN * eC) : NaN;
   return {
-    D: Dbits,
+    D: DbitsIs,
     C: eC,
     eta,
-    ess: 1 / essInv,
+    ess: essIs,
     samples,
     meanLogW,
     meanW: eW,
@@ -621,6 +1137,9 @@ export function boltzmannMaint(
     meanZPhi,
     meanZPsi,
     klZ,
+    method: "is",
+    essFracIs,
+    smcSteps: 0,
   };
 }
 
@@ -731,5 +1250,165 @@ export function layoutHasse(n: number): HasseLayout {
     height,
     counts,
     bars,
+  };
+}
+
+// ───── Neutral phenotype-interval Beta marginals under z_n(g)=(|g|-n/2)/√n ─────
+
+const LANCZOS_C = [
+  0.99999999999980993,
+  676.5203681218851,
+  -1259.1392167224028,
+  771.32342877765313,
+  -176.61502916214059,
+  12.507343278686905,
+  -0.13857109526572012,
+  9.9843695780195716e-6,
+  1.5056327351493116e-7,
+];
+
+export function lgamma(z: number): number {
+  if (z < 0.5) {
+    return Math.log(Math.PI / Math.sin(Math.PI * z)) - lgamma(1 - z);
+  }
+  const zm1 = z - 1;
+  let x = LANCZOS_C[0];
+  for (let i = 1; i < LANCZOS_C.length; i++) x += LANCZOS_C[i] / (zm1 + i);
+  const t = zm1 + 7.5;
+  return 0.5 * Math.log(2 * Math.PI) + (zm1 + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+export function digamma(x: number): number {
+  let z = x;
+  let acc = 0;
+  while (z < 8) {
+    acc -= 1 / z;
+    z += 1;
+  }
+  const inv = 1 / z;
+  const inv2 = inv * inv;
+  return (
+    acc +
+    Math.log(z) -
+    0.5 * inv -
+    inv2 * (1 / 12 - inv2 * (1 / 120 - inv2 * (1 / 252)))
+  );
+}
+
+export function normCdf(x: number): number {
+  // Abramowitz & Stegun 7.1.26 error-function approximation (~1.5e-7 max error)
+  const z = x / Math.SQRT2;
+  const sign = z < 0 ? -1 : 1;
+  const az = Math.abs(z);
+  const t = 1 / (1 + 0.3275911 * az);
+  const poly =
+    t *
+    (0.254829592 +
+      t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+  const erf = sign * (1 - poly * Math.exp(-az * az));
+  return 0.5 * (1 + erf);
+}
+
+export function betaPdf(x: number, a: number, b: number): number {
+  if (!(x > 0 && x < 1) || !(a > 0 && b > 0)) return 0;
+  const logB = lgamma(a) + lgamma(b) - lgamma(a + b);
+  const lv = (a - 1) * Math.log(x) + (b - 1) * Math.log(1 - x) - logB;
+  return lv < -700 ? 0 : Math.exp(Math.min(700, lv));
+}
+
+/** Exact D_KL(Beta(a1, b1) ‖ Beta(a2, b2)) in bits (log₂). */
+export function betaKlBits(a1: number, b1: number, a2: number, b2: number): number {
+  if (!(a1 > 0 && b1 > 0 && a2 > 0 && b2 > 0)) return NaN;
+  const logB1 = lgamma(a1) + lgamma(b1) - lgamma(a1 + b1);
+  const logB2 = lgamma(a2) + lgamma(b2) - lgamma(a2 + b2);
+  const klNats =
+    logB2 -
+    logB1 +
+    (a1 - a2) * digamma(a1) +
+    (b1 - b2) * digamma(b1) -
+    (a1 - a2 + b1 - b2) * digamma(a1 + b1);
+  return klNats / Math.LN2;
+}
+
+export type NeutralBetaRow = {
+  n: number | "∞";
+  alpha0: number;
+  pA: number;
+  aBeta: number;
+  bBeta: number;
+  mean: number;
+  sd: number;
+  klToInfBits: number;
+  layersInA: number;
+};
+
+export function neutralBetaMarginalLimit(c: number, aLo: number, bHi: number): NeutralBetaRow {
+  const alpha0 = (1 - c) / c;
+  const pA = Math.max(1e-12, Math.min(1 - 1e-12, normCdf(2 * bHi) - normCdf(2 * aLo)));
+  const aBeta = alpha0 * pA;
+  const bBeta = alpha0 * (1 - pA);
+  const sd = Math.sqrt((pA * (1 - pA)) / (alpha0 + 1));
+  return {
+    n: "∞",
+    alpha0,
+    pA,
+    aBeta,
+    bBeta,
+    mean: pA,
+    sd,
+    klToInfBits: 0,
+    layersInA: Infinity,
+  };
+}
+
+export function neutralBetaMarginalRow(
+  n: number,
+  c: number,
+  aLo: number,
+  bHi: number,
+  useCellContinuity: boolean,
+): NeutralBetaRow | null {
+  const spec = alphaFromSimpson(c, n);
+  if (!spec.ok) return null;
+  const alpha0 = spec.alpha0;
+  const logB = logBinoms(n);
+  const logK = n * Math.LN2;
+  const dz = 1 / Math.sqrt(n);
+  let pA = 0;
+  let layersInA = 0;
+  for (let k = 0; k <= n; k++) {
+    const p0k = Math.exp(logB[k] - logK);
+    const zk = (k - 0.5 * n) * dz;
+    if (useCellContinuity) {
+      const cLo = zk - 0.5 * dz;
+      const cHi = zk + 0.5 * dz;
+      const ov = Math.max(0, Math.min(cHi, bHi) - Math.max(cLo, aLo)) / dz;
+      if (ov > 0) {
+        pA += p0k * ov;
+        layersInA += 1;
+      }
+    } else {
+      if (zk >= aLo - 1e-12 && zk <= bHi + 1e-12) {
+        pA += p0k;
+        layersInA += 1;
+      }
+    }
+  }
+  pA = Math.max(1e-12, Math.min(1 - 1e-12, pA));
+  const aBeta = alpha0 * pA;
+  const bBeta = alpha0 * (1 - pA);
+  const sd = Math.sqrt((pA * (1 - pA)) / (alpha0 + 1));
+  const inf = neutralBetaMarginalLimit(c, aLo, bHi);
+  const klToInfBits = betaKlBits(aBeta, bBeta, inf.aBeta, inf.bBeta);
+  return {
+    n,
+    alpha0,
+    pA,
+    aBeta,
+    bBeta,
+    mean: pA,
+    sd,
+    klToInfBits,
+    layersInA,
   };
 }

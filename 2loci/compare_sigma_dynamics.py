@@ -167,13 +167,6 @@ def _monotonicity_report(name: str, values: np.ndarray) -> None:
         )
 
 
-def _monotonicity_report_decreasing(name: str, values: np.ndarray) -> None:
-    d = np.diff(values)
-    ok = bool(np.all(d <= 1e-12))
-    status = "monotone ↓" if ok else f"NOT monotone ({int(np.sum(d > 1e-12))} increases)"
-    print(f"  {name}: {status}", flush=True)
-
-
 def cost_per_state(fracs: np.ndarray, omega: np.ndarray, eps: float = 1e-300) -> np.ndarray:
     """C(x) = Σ_g x_g r_g log₂(r_g),  r_g = ω(g) / (x·ω).
 
